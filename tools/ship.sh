@@ -12,7 +12,9 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-BRANCH=arena/4044d6f0-lasfilter
+# Standardgrenen kan överstyras när en Arena-session har fått en egen gren:
+#   SHIP_BRANCH=$(git rev-parse --abbrev-ref HEAD) tools/ship.sh
+BRANCH=${SHIP_BRANCH:-arena/4044d6f0-lasfilter}
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 
@@ -22,7 +24,9 @@ die(){ printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 say "1/7 · kontrollerar läget"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$BRANCH" ] || die "fel gren: $(git rev-parse --abbrev-ref HEAD)"
 git fetch -q origin
-git merge-base --is-ancestor origin/$BRANCH HEAD || die "lokala grenen ligger efter origin – kör git reset --hard origin/$BRANCH"
+if git rev-parse -q --verify "refs/remotes/origin/$BRANCH" >/dev/null; then
+ git merge-base --is-ancestor origin/$BRANCH HEAD || die "lokala grenen ligger efter origin – kör git reset --hard origin/$BRANCH"
+fi
 if [ -n "$(git status --porcelain)" ] && [ -z "${SHIP_DIRTY_OK:-}" ]; then
  die "arbetsträdet är inte rent – committa eller städa först"
 fi

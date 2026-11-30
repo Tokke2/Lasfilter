@@ -10,6 +10,9 @@ class Engine {
   this.pending=new Map();this.records=new Map();this.inflight=new Map();this.done=new Set();
   this.failure=null;this.faultHolds=new Map();this.folderAccounts=new Map();this.incidentSerial=0;
   this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;
+  /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
+     väntetid i stället för att hela motorn stoppas. */
+  this.displayFailures=0;this.displayRetryAt=0;
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -112,15 +115,43 @@ class Engine {
   ]);
  }
  async displayed(strict=false){
-  return this.step('display_check',()=>this.readDisplayed(strict));
+  const ids=await this.step('display_check',()=>this.readDisplayed(strict));
+  this.displayOk();
+  return ids;
+ }
+ /* Tidsgränsen växer för varje misslyckat försök i rad: 2,5 s, 4 s, 5,5 s … högst 8 s.
+    Thunderbird kan vara seg mitt i ett stort svep eller medan ett mejl ritas upp. */
+ displayTimeoutMs(base){return this.hooks.displayTimeout??Math.min(8000,base+this.displayFailures*1500);}
+ displayDelay(attempt){return [5000,15000,30000,60000,120000][attempt-1]??300000;}
+ displayMaxFailures(){return this.hooks.displayMaxFailures??10;}
+ displayOk(){
+  if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)');
+  this.displayFailures=0;this.displayRetryAt=0;
+ }
+ /* En osäker visningskontroll betyder "vet inte" – då flyttas ingenting just nu.
+    Att vänta är lika säkert som att stoppa, men bevakningen fortsätter för andra
+    mejl. Först efter många misslyckanden i rad stoppas motorn. */
+ deferDisplay(error){
+  const reason=H.reason(error),max=this.displayMaxFailures();
+  this.displayFailures++;
+  if(this.displayFailures>=max){
+   this.displayFailures=0;this.displayRetryAt=0;
+   if(!this.fault)this.stop('display_error',{phase:'display_check',reason,called:false});
+   return false;
+  }
+  const wait=this.displayDelay(this.displayFailures);
+  this.displayRetryAt=this.now()+wait;
+  this.log('debug',0,'visningskontroll osaker ('+reason+') - flytten vantar '+Math.round(wait/1000)+' s, forsok '+this.displayFailures+' av '+max);
+  this.change();
+  return true;
  }
  async readDisplayed(strict=false){
-  const ids=new Set(),tabs=await this.withTimeout(this.api.tabs.query({}),this.hooks.displayTimeout??800);
+  const ids=new Set(),tabs=await this.withTimeout(this.api.tabs.query({}),this.displayTimeoutMs(2500));
   if(!Array.isArray(tabs))throw new C.RuleError('display_error');
   const mailTabs=tabs.filter(tab=>['mail','messageDisplay'].includes(tab?.type));
   await Promise.all(mailTabs.map(async tab=>{
    try{
-    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),this.hooks.displayTimeout??400);
+    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),this.displayTimeoutMs(2000));
     const messages=Array.isArray(raw)?raw:Array.isArray(raw?.messages)?raw.messages:null;
     if(!messages)throw new C.RuleError('display_error');
     for(const m of messages){
@@ -133,7 +164,7 @@ class Engine {
    }catch(error){
     // En flik kan ha stängts mellan listning och kontroll. Bara en bekräftat
     // försvunnen flik får ignoreras; övriga fel stoppar bevakningen.
-    const current=await this.withTimeout(this.api.tabs.query({}),this.hooks.displayTimeout??800);
+    const current=await this.withTimeout(this.api.tabs.query({}),this.displayTimeoutMs(2500));
     if(!Array.isArray(current)||current.some(t=>t.id===tab.id))throw error;
    }
   }));
@@ -273,7 +304,18 @@ class Engine {
   const allowUnread=forced?.allowUnread||['both','unread'].includes(candidateRule?.readFilter)||this.config.moveMode==='direct';
   if(!this.enabled()||!message||(message.read!==true&&!allowUnread)||(candidateRule?.readFilter==='unread'&&message.read===true)||(candidateRule?.readFilter==='read'&&message.read!==true)||!Number.isSafeInteger(message.id)||!message.folder?.id){this.debug('kö avvisad id='+(message?.id??'-')+' pausad='+(this.config.paused?'ja':'nej')+' stopp='+(this.fault||'nej')+' torrprov='+(this.config.dryRun?'ja':'nej')+' last='+(message?.read?'ja':'nej')+' tillat_olast='+(allowUnread?'ja':'nej'));return false;}
   this.stats.checks++;
-  const rule=candidateRule;if(!rule){this.debug('kö avvisad id='+message.id+' ingen regel matchar avsendar doman='+((C.email(message.author)||'').split('@')[1]||'okand'));return false;}
+  const rule=candidateRule;if(!rule){
+   const domain=(C.email(message.author)||'').split('@')[1]||'okand';
+   /* Säg varför: ett mejl som redan ligger i en regels målmapp (t.ex. när många
+      mejl markeras lästa där) är inte samma sak som att ingen regel finns. */
+   const placed=this.config.rules.find(r=>r.enabled&&this.sameTarget(r,message)&&C.match({...r,source:message.folder.id},message));
+   const waiting=!placed&&this.config.rules.find(r=>C.match(r,message)&&!this.sameTarget(r,message));
+   if(placed)this.debug('kö avvisad id='+message.id+' redan i malmappen for regel '+placed.id+' doman='+domain);
+   else if(waiting&&this.trialActive(waiting))this.debug('kö avvisad id='+message.id+' regel '+waiting.id+' provkors doman='+domain);
+   else if(waiting)this.debug('kö avvisad id='+message.id+' regel '+waiting.id+' matchar men lasläget tillater inte flytt nu doman='+domain);
+   else this.debug('kö avvisad id='+message.id+' ingen regel matchar avsendar doman='+domain);
+   return false;
+  }
   const notify=forced?.notify===true||['both','unread'].includes(rule.readFilter);
   if(this.routeHeld(message.folder.id,C.targetFor(rule,message),message.folder.accountId))return false;
   const target=forced?forced.target:await this.step('target_resolve',()=>this.resolveTarget(rule,message));
@@ -305,6 +347,21 @@ class Engine {
   if(this.inflight.size||this.busy||this.sweeping)throw new C.RuleError('operation_running');
   for(const [key,r] of this.records)if(r.stage==='attempted'){this.done.add(key);this.records.delete(key);}
   this.untrustedWork=undefined;this.trimDone();this.fault='';this.failure=null;this.faultHolds.clear();this.invalidateFolders();await this.persist();await this.saveHealth();this.change();if(this.pending.size)this.hooks.kick?.();
+ }
+ /* Automatisk omstart efter ett stopp. Rör aldrig en osäker flytt eller en
+    trasig journal: de kräver fortfarande att användaren rensar spärren. */
+ canAutoRestart(){
+  return !!this.fault&&!['uncertain_move','invalid_storage'].includes(this.fault)&&this.untrustedWork===undefined&&
+   !this.blocked()&&!this.inflight.size&&!this.busy&&!this.sweeping;
+ }
+ async autoRestart(){
+  if(!this.canAutoRestart())return false;
+  const code=this.fault;
+  this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.invalidateFolders();
+  try{await this.saveHealth();}catch{return false;}
+  this.log('debug',0,'motorn startades om automatiskt efter stopp ('+code+')');
+  this.change();if(this.pending.size)this.hooks.kick?.();
+  return true;
  }
  async confirmMove(id,op,after=null){
   if(op.confirmed)return true;
@@ -358,7 +415,7 @@ class Engine {
     const expected=rule?await this.resolveTarget(rule,m,{create:false}):'';
     if((!allowUnread&&m.read!==true)||(rf==='unread'&&m.read===true&&!r.openedBefore)||m.folder?.id!==r.source||!this.jobIdentity(m,r)||!rule||!C.match(rule,m,false,true)||expected!==r.target)continue;
     r.notify=notify;this.records.set(r.key,r);this.pending.set(m.id,{id:m.id,record:r,persisted:true,hiddenSince:null});
-   }catch{this.log('error');}
+   }catch(error){this.log('error',0,'ko_aterstallning_misslyckades reason='+H.reason(error)+' - jobbet slapptes, mejlet ligger kvar i kallmappen');}
   }
   if(this.blocked()&&!['uncertain_move','storage_error','invalid_storage'].includes(this.fault))this.stop('uncertain_move',{phase:'restore_attempted',called:null,reason:'not_confirmed'});
   await this.persist();this.log('restored',this.pending.size);this.change();if(this.pending.size)this.hooks.kick?.();
@@ -607,22 +664,29 @@ class Engine {
     const rule=this.config.rules.find(r=>r.id===j.record.ruleId);
     return j.record.notify===true||['both','unread'].includes(this.ruleMode(rule));
    });
-   const shown=allDirect?new Set():await this.displayed();
+   /* null = okänt visningsläge: jobb som väntar på stängd visning får vänta,
+      direktjobb påverkas inte. */
+   let shown=allDirect?new Set():null;
+   if(!allDirect&&this.now()>=this.displayRetryAt){
+    try{shown=await this.displayed();}
+    catch(error){if(error?.phase!=='display_check')throw error;if(!this.deferDisplay(error))return;}
+   }
    if(!this.enabled()||epoch!==this.epoch)return;
-   this.debug('tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+shown.size);
-   const batchState=jobs.length>1?{shown,shownAt:this.now(),pairs:new Map()}:null;
+   this.debug('tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+(shown?shown.size:'okant'));
+   const batchState=jobs.length>1&&shown?{shown,shownAt:this.now(),pairs:new Map()}:null;
    for(const job of jobs){
     if(!this.enabled()||epoch!==this.epoch)break;
     if(!job.persisted||job.record.stage!=='pending')continue;
     if(job.record.rulesVersion!==this.config.rulesVersion){await this.dropId(job.id);continue;}
     const rule=this.config.rules.find(r=>r.id===job.record.ruleId);
     const direct=allDirect||job.record.notify===true||['both','unread'].includes(this.ruleMode(rule));
+    if(!direct&&!shown)continue;
     if(!direct&&shown.has(job.id)){job.hiddenSince=null;continue;}
     if(!direct&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
     await this.process(job,epoch,batchState);
    }
-  }catch(error){if(!this.fault)this.stop('display_error',{phase:error.phase||'display_check',reason:H.reason(error),called:false});}
+  }catch(error){if(!this.fault)this.stop(error?.phase==='display_check'?'display_error':'internal_error',{phase:error?.phase||'unknown',reason:H.reason(error),called:false});}
   finally{
    this.busy=false;this.change();
    if(this.enabled()&&this.pending.size){
@@ -710,6 +774,13 @@ class Engine {
     this.stop('uncertain_move',{phase,reason:'not_confirmed',called:true,ruleId:job.record.ruleId,source:job.record.source,target:job.record.target});
    }
   }catch(error){
+   /* Osäker visningskontroll före flyttanropet: jobbet ligger kvar och provas
+      igen senare. Inget har flyttats, så inget är osäkert. */
+   if(!called&&error?.phase==='display_check'&&this.pending.get(job.id)===job){
+    job.hiddenSince=null;job.waitingWindow=false;
+    if(job.record.stage!=='pending'){job.record.stage='pending';await this.persist().catch(()=>{});}
+    this.deferDisplay(error);return;
+   }
    this.pending.delete(job.id);this.inflight.delete(job.id);
    const context={ruleId:job.record.ruleId,source:job.record.source,target:job.record.target};
    if(!called){this.records.delete(job.record.key);await this.persist().catch(()=>{});}

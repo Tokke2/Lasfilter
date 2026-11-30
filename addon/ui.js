@@ -631,6 +631,7 @@ const I18N={
   sweepChecking:'Kontrollerar…',
   noticeStoppedPrefix:'STOPPAD: ',
   noticeStoppedSuffix:' Inga fler automatiska försök görs innan problemet är åtgärdat.',
+  noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
   lastCheckPrefix:'Senaste kontroll: ',
   lastCheckCountSuffix:' mejl kontrollerade sedan start',
   lastCheckWaiting:'Bevakningen väntar på ett matchande mejl',
@@ -882,7 +883,7 @@ const I18N={
    storage_error:'Inställningarna kunde inte sparas. Motorn är stoppad i denna session.',
    invalid_storage:'Lagrade inställningar kunde inte läsas. Bevakningen är stoppad.',
    window_error:'Mejlfönstret kunde inte visa rätt mejl. Flytten har inte startat. Kontrollera mejlet i källmappen och välj Rensa spärr och fortsätt för ett nytt försök.',
-   display_error:'Visningsstatus kunde inte läsas säkert. Bevakningen är stoppad.',
+   display_error:'Thunderbird svarade inte på frågan om vilket mejl som visas, trots upprepade försök. Bevakningen är stoppad.',
    move_error:'Mapp eller meddelande kunde inte kontrolleras för flytt. Kontrollera regel och mappar.',
    sweep_error:'Kontrollen av befintliga mejl misslyckades. Kontrollera att regelns käll- och målmappar finns kvar och är skrivbara.',
    queue_full:'Kön nådde säkerhetsgränsen. Bevakningen är stoppad.',
@@ -1534,6 +1535,7 @@ const I18N={
   sweepChecking:'Scanning…',
   noticeStoppedPrefix:'STOPPED: ',
   noticeStoppedSuffix:' No further automatic attempts will run until the issue is resolved.',
+  noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
   lastCheckPrefix:'Last check: ',
   lastCheckCountSuffix:' emails checked since start',
   lastCheckWaiting:'Waiting for a matching email',
@@ -1785,7 +1787,7 @@ const I18N={
    storage_error:'Settings could not be saved. Engine is stopped for this session.',
    invalid_storage:'Stored settings could not be read. Monitoring is stopped.',
    window_error:'The window could not display the correct message. The move has not started. Check the message in the source folder, then choose Clear lock & resume to try again.',
-   display_error:'Message display state could not be verified safely. Monitoring is stopped.',
+   display_error:'Thunderbird did not report which message is displayed, despite repeated attempts. Monitoring is stopped.',
    move_error:'Folder or message could not be verified for moving. Check rule and folders.',
    sweep_error:'Scanning existing messages failed. Verify that the rule\'s folders exist and are writable.',
    queue_full:'Queue reached safety limit. Monitoring is stopped.',
@@ -2494,7 +2496,7 @@ function renderStatus(next){
  $('sweepNow').disabled=!!state.fault||cfg.paused||!rulesReady;$('sweepNow').textContent=state.queued?T('sweepQueueNow'):T('sweepRunNow');
  if($('clearFault'))$('clearFault').hidden=!state.fault&&!state.blocked&&!state.health?.holds?.length;
  renderInstallWarning(state);
- $('notice').hidden=!state.fault;$('notice').className='notice error';$('notice').textContent=state.fault?T('noticeStoppedPrefix')+Terr(state.fault)+T('noticeStoppedSuffix'):'';
+ $('notice').hidden=!state.fault;$('notice').className='notice error';$('notice').textContent=state.fault?T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',new Date(state.autoRestartAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})):T('noticeStoppedSuffix')):'';
  $('lastCheck').textContent=state.lastCheck?T('lastCheckPrefix')+new Date(state.lastCheck).toLocaleTimeString(locale())+' · '+state.stats.checks+T('lastCheckCountSuffix'):T('lastCheckWaiting');
  if($('autoRunInfo')){
   const n=state.config.rules.filter(r=>r.enabled).length;

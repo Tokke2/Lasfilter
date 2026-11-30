@@ -82,7 +82,7 @@ test('marked unread while waiting cancels',async()=>{const f=fixture();await f.e
 test('live rechecks unread even without event',async()=>{const f=fixture();await f.e.enqueue(msg());await f.e.tick();f.messages.get(1).read=false;f.advance();await f.e.tick();assert.equal(f.api.calls.length,0);});
 test('changed source cancels',async()=>{const f=fixture();await f.e.enqueue(msg());await f.e.tick();f.messages.get(1).folder.id='changed';f.advance();await f.e.tick();assert.equal(f.api.calls.length,0);});
 test('read-only source never moves',async()=>{const f=fixture();f.api.folders.getFolderCapabilities=async()=>({canDeleteMessages:false,canAddMessages:true});await f.ready();assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'');assert.equal(f.e.faultHolds.get('folder:inbox').phase,'source_capabilities');});
-test('display lookup failure stops',async()=>{const f=fixture();f.api.messageDisplay.getDisplayedMessages=async()=>{throw Error('private');};await f.ready();assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'display_error');});
+test('display lookup failure defers instead of stopping',async()=>{const f=fixture();f.api.messageDisplay.getDisplayedMessages=async()=>{throw Error('private');};await f.ready();assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'');assert.equal(f.e.pending.size,1);assert(f.e.displayFailures>=1);});
 test('pause during validation prevents move',async()=>{const f=fixture();f.api.folders.getFolderCapabilities=async()=>{f.e.config.paused=true;return {canDeleteMessages:true,canAddMessages:true};};await f.ready();assert.equal(f.api.calls.length,0);});
 test('storage failure prevents enqueue and move',async()=>{const f=fixture({persistReject:true});await assert.rejects(f.e.enqueue(msg()));await f.e.tick();assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'storage_error');});
 test('attempt journal exists before API',async()=>{const f=fixture();const orig=f.api.messages.move;f.api.messages.move=async(...args)=>{assert.equal(f.saved.at(-1)[0].stage,'attempted');return orig(...args);};await f.ready();});
@@ -246,13 +246,13 @@ test('rule unreadAction supports default, keep, window and read',()=>{
  for(const ua of ['default','keep','window','read'])assert.equal(C.validateRule({...base(),unreadAction:ua}).unreadAction,ua);
  assert.throws(()=>C.validateRule({...base(),unreadAction:'invalid'}));
 });
-test('hung background tab is unknown and stops instead of permitting a move',async()=>{
+test('hung background tab is unknown and defers instead of permitting a move',async()=>{
  const f=fixture();
  f.e.hooks.displayTimeout=20;
  f.api.messageDisplay.getDisplayedMessages=async id=>{if(id===8)return new Promise(()=>{});return [];};
  await f.ready();
- assert.equal(f.e.stats.moved,0);
- assert.equal(f.e.fault,'display_error');assert.equal(f.e.failure.phase,'display_check');
+ assert.equal(f.e.stats.moved,0);assert.equal(f.api.calls.length,0);
+ assert.equal(f.e.fault,'');assert.equal(f.e.pending.size,1);assert(f.e.displayFailures>=1);
 });
 test('tick processes pending messages even when sweeping counter is non-zero',async()=>{
  const f=fixture({moveMode:'direct'});
@@ -1338,7 +1338,7 @@ test('före flytt: annan visning måste också lämnas, även i direktläge',asy
 });
 test('före flytt: okänd/hängande visning räknas inte som osynlig',async()=>{
  const f=beforeFixture();f.e.hooks.displayTimeout=5;await f.e.enqueue(f.messages.get(1));await f.e.tick();f.before.closed=true;
- f.api.messageDisplay.getDisplayedMessages=async()=>new Promise(()=>{});await f.e.tick();assert.equal(f.api.calls.length,0);assert(f.e.fault);
+ f.api.messageDisplay.getDisplayedMessages=async()=>new Promise(()=>{});await f.e.tick();assert.equal(f.api.calls.length,0);assert(f.e.displayFailures>=1||f.e.fault);
 });
 test('före flytt: paus, provläge och regelns provkörning öppnar/flyttar ingenting',async()=>{
  for(const mode of ['paused','dryRun','trial']){
@@ -1492,10 +1492,51 @@ test('malformed attempted journal stops without rewriting stored work',async()=>
 
 test('display query timeout cannot masquerade as no open message',async()=>{
  const f=fixture();f.e.hooks.displayTimeout=1;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
- await f.ready();assert.equal(f.e.fault,'display_error');assert.equal(f.e.failure.phase,'display_check');assert.equal(f.e.failure.reason,'timeout');assert.equal(f.api.calls.length,0);
+ await f.ready();assert.equal(f.e.fault,'');assert.equal(f.api.calls.length,0);assert.equal(f.e.pending.size,1);assert(f.e.displayRetryAt>0);
 });
 test('unknown tab list cannot masquerade as closed tabs',async()=>{
- const f=fixture();f.api.tabs.query=async()=>null;await f.ready();assert.equal(f.e.fault,'display_error');assert.equal(f.api.calls.length,0);
+ const f=fixture();f.api.tabs.query=async()=>null;await f.ready();assert.equal(f.e.fault,'');assert.equal(f.api.calls.length,0);assert.equal(f.e.pending.size,1);
+});
+test('slow display check waits, then moves once Thunderbird answers again',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;let hang=true;const real=f.api.messageDisplay.getDisplayedMessages;
+ f.api.messageDisplay.getDisplayedMessages=id=>hang?new Promise(()=>{}):real(id);
+ await f.ready();assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'');
+ const failures=f.e.displayFailures;assert(failures>=1);
+ /* Före väntetiden: ingen ny fråga, ingen flytt. */
+ await f.e.tick();assert.equal(f.e.displayFailures,failures);assert.equal(f.api.calls.length,0);
+ hang=false;f.advance(6000);await f.e.tick();f.advance();await f.e.tick();
+ assert.equal(f.api.calls.length,1);assert.equal(f.e.stats.moved,1);assert.equal(f.e.displayFailures,0);assert.equal(f.e.fault,'');
+ assert(f.debugs.concat(f.logs.map(x=>x?.data?.detail||'')).some(t=>/visningskontroll/.test(t)));
+});
+test('display check deferral grows and finally stops after many failures in a row',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;f.e.hooks.displayMaxFailures=3;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ await f.e.enqueue(f.messages.get(1));
+ const waits=[];
+ for(let i=0;i<10&&!f.e.fault;i++){await f.e.tick();if(f.e.displayRetryAt)waits.push(f.e.displayRetryAt);f.advance(10*60000);}
+ assert.equal(f.e.fault,'display_error');assert.equal(f.e.failure.phase,'display_check');assert.equal(f.api.calls.length,0);
+ assert(waits.length>=2&&waits[1]-waits[0]>0);
+});
+test('direct jobs still move while the display check is deferred',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.hooks.displayTimeout=1;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ await f.ready();assert.equal(f.api.calls.length,1);assert.equal(f.e.fault,'');
+});
+test('autoRestart clears a display stop but never an uncertain move or invalid storage',async()=>{
+ const f=fixture();f.e.stop('display_error',{phase:'display_check',reason:'timeout',called:false});
+ assert.equal(f.e.canAutoRestart(),true);assert.equal(await f.e.autoRestart(),true);assert.equal(f.e.fault,'');assert.equal(f.e.failure,null);
+ assert(f.debugs.concat(f.logs.map(x=>x?.data?.detail||'')).some(t=>/startades om automatiskt/.test(t)));
+ for(const code of ['uncertain_move','invalid_storage']){const g=fixture();g.e.stop(code,{called:null});assert.equal(g.e.canAutoRestart(),false);assert.equal(await g.e.autoRestart(),false);assert.equal(g.e.fault,code);}
+ const h=fixture({moveReject:true});await h.ready();h.e.stop('internal_error',{});assert(h.e.blocked()>0);assert.equal(h.e.canAutoRestart(),false);
+ const k=fixture();k.e.stop('internal_error',{});k.e.busy=true;assert.equal(await k.e.autoRestart(),false);assert.equal(k.e.fault,'internal_error');
+});
+test('a message already in its target folder is logged as such, not as no matching rule',async()=>{
+ const f=fixture();const m={...msg(5),folder:{id:'archive',accountId:'a'}};f.messages.set(5,m);
+ await f.e.enqueue(m);assert.equal(f.e.pending.size,0);
+ const all=f.debugs.concat(f.logs.map(x=>x?.data?.detail||'')).join('\n');
+ assert(/id=5 redan i malmappen for regel rule1/.test(all));assert(!/id=5 ingen regel matchar/.test(all));
+});
+test('unrelated sender is still logged as no matching rule',async()=>{
+ const f=fixture();const m={...msg(7),author:'x@annan.se'};f.messages.set(7,m);await f.e.enqueue(m);
+ assert(f.debugs.some(t=>/id=7 ingen regel matchar/.test(t)));
 });
 test('restart retains a previously recorded exact move failure rather than overwriting its phase',async()=>{
  const f=fixture({moveReject:true});await f.ready();const g=fixture();g.e.restoreHealth(f.e.healthState());await g.e.restore(f.e.recordList());

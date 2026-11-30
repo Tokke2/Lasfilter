@@ -451,6 +451,41 @@ App.scheduleSweep=()=>{
    finns jobb, en pågående läsarpaus eller en väntande uppdatering – annars var
    femtonde sekund. Nya mejl, klick och lässtatus väcker den ändå direkt via
    händelserna, så inget blir långsammare av den lägre frekvensen. */
+/* Automatisk omstart: har motorn stått stoppad i 20 minuter försöker vi starta
+   den igen. Osäkra flyttar och trasig lagring undantas – de kräver fortfarande
+   att du själv rensar spärren under Avancerat. */
+App.autoRestartMs=20*60000;
+App.faultSeen=new Map();
+/* Stopptiden sparas redan i hälsoläget (failure.at), så väntetiden överlever en
+   omstart av Thunderbird. Saknas den räknas tiden från när vi först såg stoppet. */
+App.faultSince=(now=Date.now())=>{
+ const e=App.engine;if(!e?.fault)return 0;
+ const key=e.fault+':'+(e.failure?.id||'');
+ if(!App.faultSeen.has(key)){App.faultSeen.clear();App.faultSeen.set(key,now);}
+ /* Klockan kan ha ställts om: en stopptid i framtiden ersätts av när vi såg stoppet. */
+ const at=Number(e.failure?.at),seen=App.faultSeen.get(key);
+ return Number.isFinite(at)&&at>0?Math.min(at,seen):seen;
+};
+App.autoRestartAt=(now=Date.now())=>{
+ const e=App.engine;if(!e?.fault)return null;
+ if(['uncertain_move','invalid_storage'].includes(e.fault)||e.blocked())return null;
+ return App.faultSince(now)+App.autoRestartMs;
+};
+App.maybeAutoRestart=async(now=Date.now())=>{
+ const e=App.engine,due=App.autoRestartAt(now);
+ /* Upptagen motor eller pågående svep: vänta bara till nästa puls. */
+ if(!due||now<due||App.autoRestarting||!e.canAutoRestart?.())return false;
+ App.autoRestarting=true;
+ try{
+  const ok=await App.mutate(()=>e.autoRestart());
+  if(!ok)return false;
+  App.faultSeen.clear();App.reportedStop=null;App.changed();
+  /* Ta igen det som missades medan motorn stod still. */
+  if(e.enabled()&&e.config.rules.some(r=>r.enabled))App.autoSweep().catch(()=>{});
+  return true;
+ }catch{return false;}
+ finally{App.autoRestarting=false;}
+};
 App.pulseBusyMs=2000;App.pulseIdleMs=15000;
 App.schedulePulse=()=>{
  clearTimeout(App.timer);
@@ -464,6 +499,7 @@ App.pulse=()=>{
  /* Ett glapp på över två minuter betyder att datorn sovit eller att Thunderbird stått still.
     Har svepet hunnit bli försenat tar vi igen det direkt i stället för att vänta på timern. */
  if(gap>120000&&App.sweepOverdue(now))App.autoSweep().catch(()=>{});
+ App.maybeAutoRestart(now).catch(()=>{});
  App.engine?.tick().catch(()=>App.fail('internal_error'));
  /* Cache-rensningen behöver inte frågas varannan sekund – en gång i minuten
     räcker, och då är klockan ändå billig att läsa. */
@@ -895,13 +931,37 @@ App.openUnread=async(id,ruleId,targetFolderId='',headerMessageId='',sourceFolder
   if(!await App.openVerifiedWindow(message,'',proof))return null;
   }finally{App.openingWindow=false;}
  }
- const currentId=message.id;
- App.keepUnread.set(currentId,Date.now()+30000);
- for(const delay of [250,1000,3000])setTimeout(async()=>{
-  try{const current=await B.messages.get(currentId);if(current.folder?.id===targetFolderId&&current.headerMessageId===headerMessageId&&+new Date(current.date)===date)await B.messages.update(currentId,{read:false});}catch{App.log('error',0,'aterstall_olast_misslyckades');}
- },delay);
- setTimeout(()=>App.keepUnread.delete(currentId),30000);
- return currentId;
+ const firstId=message.id;
+ App.keepUnread.set(firstId,Date.now()+30000);
+ const restore=App.unreadRestorer(firstId,targetFolderId,headerMessageId,date);
+ for(const delay of [250,1000,3000])setTimeout(()=>restore().catch(()=>{}),delay);
+ return firstId;
+};
+/* Håller ett flyttat mejl oläst. Vid IMAP byter Thunderbird ofta mejlets id i
+   målmappen när servern synkat klart; det gamla id:t slutar då gälla. Då letas
+   mejlet upp igen via Message-ID i målmappen i stället för att ge ett fel. */
+App.unreadRestorer=(firstId,targetFolderId,headerMessageId,date)=>{
+ let currentId=firstId,reported=false;
+ const same=m=>m&&m.folder?.id===targetFolderId&&m.headerMessageId===headerMessageId&&+new Date(m.date)===date;
+ return async()=>{
+  let current=null;
+  try{current=await B.messages.get(currentId);}catch{current=null;}
+  if(!same(current)){
+   const found=await App.folderMessage(targetFolderId,headerMessageId);
+   if(found.status!=='one'||!same(found.message)){
+    if(!reported){reported=true;App.log('debug',0,'olast_aterstallning: mejlet hittades inte i malmappen just nu ('+found.status+') - flytten ar klar');}
+    return false;
+   }
+   current=found.message;
+   if(current.id!==currentId){
+    App.keepUnread.delete(currentId);currentId=current.id;
+    App.keepUnread.set(currentId,Date.now()+30000);
+    setTimeout(()=>App.keepUnread.delete(currentId),30000);
+   }
+  }
+  try{await B.messages.update(currentId,{read:false});return true;}
+  catch{if(!reported){reported=true;App.log('debug',0,'olast_aterstallning: kunde inte markera som olast - flytten ar klar');}return false;}
+ };
 };
 
 App.onNewMail=async(folder,list)=>{
@@ -924,7 +984,7 @@ App.snapshot=()=>{
  const e=App.engine;
  return {config:e.config,prefs:App.prefs,readerPause:App.readerPauseState(),stats:e.stats,queued:e.pending.size,blocked:e.blocked(),inflight:e.inflight.size,
    health:e.healthState?.()||{global:null,holds:[]},fault:e.fault,lastCheck:e.lastCheck,moveMode:e.config.moveMode,hourly:e.config.hourly,sweepMinutes:e.config.sweepMinutes,newInboxDirect:e.config.newInboxDirect,openWindow:e.config.openWindow,
-   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
+   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
    enabledRules:e.config.rules.filter(r=>r.enabled).length,installType:App.selfInfo.installType,paths:App.paths,
    backups:App.backups.map((x,i)=>({index:i,time:x.time,count:x.config.rules.length})),
    /* Provkörning och inlärda förslag följer med i statusen så att gränssnittet
@@ -1295,7 +1355,7 @@ App.ready=(async()=>{
  try{App.engine.restoreHealth?.(data.health);}catch{fault='invalid_storage';}
  App.engine.trialRestore?.(data.trial);
  App.learned=App.cleanLearned(data.learned);
- if(fault){App.engine.stop(fault,{phase:'restore_attempted',called:null,reason:'invalid_storage'});App.engine.fault=fault;App.log('error');}
+ if(fault){App.engine.stop(fault,{phase:'restore_attempted',called:null,reason:'invalid_storage'});App.engine.fault=fault;App.log('error',0,'start_lagring_kunde_inte_lasas code='+fault);}
  // Preserve uncertain work even if configuration or failure metadata is corrupt.
  await App.engine.restore(data.work);
  await App.readTbVersion();
@@ -1427,7 +1487,7 @@ App.startUpdateWatch=()=>{
 };
 App.startUpdateWatch();
 
-B.browserAction.onClicked.addListener(tab=>App.open(tab).catch(()=>App.log('error')));
+B.browserAction.onClicked.addListener(tab=>App.open(tab).catch(()=>App.log('error',0,'oppna_granssnitt_misslyckades')));
 B.runtime.onMessage.addListener((msg,sender)=>{
  if(sender.id!==B.runtime.id||msg?.event)return undefined;
  if(['readerData','readerReady','readerState','readerPause'].includes(msg?.type))return App.readerRequest(msg,sender).then(data=>({success:true,data})).catch(()=>({success:false,error:'reader_unavailable'}));

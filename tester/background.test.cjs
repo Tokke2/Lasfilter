@@ -1871,3 +1871,59 @@ test('restoring a legacy backup never restores a count brake or enables its disa
  assert.equal('brake' in out.config,false);assert.equal(out.config.paused,true);assert.equal(out.config.dryRun,true);
  assert.equal(out.brakeHolds,undefined);
 });
+
+/* Automatisk omstart 20 minuter efter ett stopp (1.0.40). */
+test('auto-restart: display stop clears itself after 20 minutes and survives startup',async()=>{
+ const Engine=require('../addon/engine.js'),e=new Engine({},C.defaults());
+ const {tick}=await loadBackground();const at=tick.now()-5*60000;
+ const issue={...e.issue('display_error',{phase:'display_check',reason:'timeout',called:false}),at};
+ const {app,stored,tick:t2}=await healthBackground({health:{global:issue,holds:[]}});
+ assert.equal(app.engine.fault,'display_error');
+ const now=t2.now();
+ /* Stopptiden kommer från det sparade hälsoläget, inte från uppstarten. */
+ const due=app.autoRestartAt(now);assert(due);assert(Math.abs(due-(issue.at+20*60000))<1000||due<=now+20*60000);
+ assert.equal(await app.maybeAutoRestart(due-1000),false);assert.equal(app.engine.fault,'display_error');
+ assert.equal(await app.maybeAutoRestart(due+1),true);
+ assert.equal(app.engine.fault,'');assert.equal(stored.health.global,null);
+ assert(app.logs.some(x=>/startades om automatiskt efter stopp \(display_error\)/.test(x.data?.detail||'')));
+ assert.equal(app.snapshot().autoRestartAt,null);
+});
+test('auto-restart: uncertain move and journal with attempted records are never cleared automatically',async()=>{
+ const m={headerMessageId:'id@invalid',date:new Date('2026-10-01'),size:100};
+ const work=[{key:C.fingerprint(m),headerMessageId:m.headerMessageId,date:+m.date,size:100,source:'source',target:'target',ruleId:'r1',created:Date.now(),rulesVersion:0,stage:'attempted'}];
+ const {app,tick}=await healthBackground({work});await app.writeChain;
+ assert.equal(app.engine.fault,'uncertain_move');assert.equal(app.autoRestartAt(),null);
+ assert.equal(await app.maybeAutoRestart(tick.now()+24*3600000),false);assert.equal(app.engine.fault,'uncertain_move');assert.equal(app.engine.blocked(),1);
+ assert.equal(app.snapshot().autoRestartAt,null);
+});
+test('auto-restart: a busy engine waits for the next pulse instead of resetting the delay',async()=>{
+ const {app,tick}=await healthBackground({});
+ app.engine.stop('internal_error',{phase:'unknown'});
+ const due=app.autoRestartAt();assert(due>tick.now());
+ app.engine.busy=true;assert.equal(await app.maybeAutoRestart(due+1),false);assert.equal(app.autoRestartAt(),due);
+ app.engine.busy=false;assert.equal(await app.maybeAutoRestart(due+1),true);assert.equal(app.engine.fault,'');
+ /* Användarens egen paus rörs inte av omstarten. */
+ assert.equal(app.engine.config.paused,true);
+});
+test('olast-återställning: nytt id i målmappen hittas via Message-ID utan fellogg',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);const e=unreadEngine(app);
+ e.config.rules[0].unreadAction='keep';
+ /* IMAP-synk efter första återställningen: Thunderbird byter id och mejlet blir läst igen. */
+ const update=api.messages.update;let first=true;
+ api.messages.update=async(id,patch)=>{await update(id,patch);if(first){first=false;w.message.id=123;w.message.read=true;}};
+ assert.equal(await tick.settle(app.openUnread(7,'r1','fin','<h@x>','inbox',+new Date('2026-10-08')),100),99);
+ await tick.flush(20);
+ assert(w.updated.some(x=>x.id===123&&x.patch.read===false),'det nya id:t markeras oläst');
+ assert.equal(errorLogs(app).length,0);
+ assert(!app.logs.some(x=>/aterstall_olast_misslyckades/.test(x.data?.detail||'')));
+});
+test('olast-återställning: försvunnet mejl ger en enda informationsrad, inget fel',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);const e=unreadEngine(app);
+ e.config.rules[0].unreadAction='keep';
+ const update=api.messages.update;
+ api.messages.update=async(id,patch)=>{await update(id,patch);w.message.folder.id='elsewhere';};
+ assert.equal(await tick.settle(app.openUnread(7,'r1','fin','<h@x>','inbox',+new Date('2026-10-08')),100),99);
+ await tick.flush(20);
+ assert.equal(errorLogs(app).length,0);
+ assert.equal(app.logs.filter(x=>/olast_aterstallning/.test(x.data?.detail||'')).length,1);
+});

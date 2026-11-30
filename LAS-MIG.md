@@ -6,6 +6,15 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.40
+
+- **Seg visningskontroll stoppar inte längre motorn:** när Thunderbird inte hinner svara på vilket mejl som visas (tidigare efter 0,4 s) skjuts just den flytten upp och provas igen efter 5 s, 15 s, 30 s, 1 min, 2 min och sedan var 5:e minut. Tidsgränsen är nu 2–2,5 s och växer för varje försök (högst 8 s). Under tiden flyttas inget som kan vara öppet; direktregler och bevakningen fortsätter som vanligt. Först efter 10 misslyckanden i rad stoppas motorn.
+- **Automatisk omstart efter 20 minuter:** om bevakningen ändå stoppas försöker SortBro starta den igen 20 minuter senare, även om Thunderbird startats om under tiden. Därefter körs ett svep för att ta igen det som missats. Ett **osäkert flyttförsök** och **oläsbar lagring** startas aldrig om automatiskt – där krävs fortfarande **Rensa spärr och fortsätt**. En paus som du själv har valt ligger kvar. Felrutan visar klockslaget för nästa försök.
+- **Olästa mejl hittas igen efter IMAP-synk:** när ett flyttat mejl ska hållas oläst och Thunderbird har bytt mejlets id i målmappen letas det upp igen via Message-ID. Raden `aterstall_olast_misslyckades` ersätts av en enda informationsrad när mejlet inte går att hitta.
+- **Tydligare logg:** återställningen av ett sparat stopp vid uppstart skriver vad som hände, i stället för en tom felrad. Mejl som markeras lästa i en regels målmapp loggas som **redan i målmappen**, och mejl där regeln finns men läsläget inte tillåter flytt loggas som sådana, i stället för ”ingen regel matchar”.
+
+Verifierat med **620 automatiska tester** (11 nya för uppskjuten visningskontroll, automatisk omstart, olästa mejl efter id-byte och loggtexterna) och **575 DOM-kontroller**.
+
 ## Nyheter i 1.0.39
 
 - **Ett märke överallt:** ny, skarpare logotyp med ett gemensamt vektormärke för appikon, webbgränssnitt och verktygsfält. `branding/SortBro-logo.svg` är redigerbar master för tryck, med horisontell lockup och färg-/marginalguide i `branding/README.md`.

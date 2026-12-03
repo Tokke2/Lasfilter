@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.44
+
+- **Arkivstädningen fungerar även på Windows:** sökningen efter gamla arkivmappar matchar både `/` och `\`, och rensningen kontrollerar den normaliserade sökvägen innan något tas bort. Dagens tre filer och sjudagarsarkivet är oförändrade.
+
 ## Nyheter i 1.0.43
 
 - **Manuella svep rensar också åtgärdade svepfel:** när ett svep lyckas tas en tidigare `sweep_error` bort ur felloggen, oavsett om svepet startades automatiskt eller med knappen.
@@ -584,7 +588,7 @@ Installationstypen läses med `management.getSelf()`, som enligt Thunderbirds eg
 
 Händelserna skrivs till aktivitetssidan och kan exporteras som JSON under Aktivitet. Händelserna är start, sparade inställningar, sparade regler, återställda jobb, köade, simulerade prov, bekräftade flyttar, överhoppade, spärrade köer och generiska fel. Rensning sker efter 7 dagar, högst 5000 rader.
 
-Samma händelser skrivs också till en läsbar textfil – **`Hämtade filer/Lasfilter/logs/lasfilter-logg.txt`** – som uppdateras varje gång något händer. Den har två uppgifter utöver aktivitetslistan:
+Dagens tre filer skrivs automatiskt: **`lasfilter-logg.txt`** (teknisk), **`sortbro-aktivitet.txt`** (läsbar aktivitet) och **`sortbro-fellogg.txt`** (endast ej åtgärdade fel). De uppdateras varje gång något händer och ligger i `Hämtade filer/Lasfilter/logs/`; gårdagens filer flyttas till `logs/arkiv/ÅÅÅÅ-MM-DD/`. Den tekniska filen har två uppgifter utöver aktivitetslistan:
 
 - **Huvudet visar båda versionerna och installationstypen** (*Version:* tilläggets, *Thunderbird:* programmets, *Installation:* hur tillägget installerades), och den första raden efter en start är `thunderbird <version> sortbro <version> installation <typ>`.
 - **Den är det sista spåret om tillägget skulle försvinna** ur Thunderbird. Filen ligger kvar på disken även om tillägget tas bort, så de sista raderna visar när det hände och i vilken Thunderbird-version det senast kördes – till exempel om en uppdatering av Thunderbird kom strax innan.

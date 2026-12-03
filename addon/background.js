@@ -176,7 +176,7 @@ App.pruneLogArchives=async(today=App.logDayOf())=>{
  if(typeof B.downloads.search!=='function')return;
  const cutoff=App.logDayOf(Date.parse(today+'T12:00:00')-7*86400000);
  let entries=[];
- try{entries=await B.downloads.search({filenameRegex:App.archiveFilePattern.source});}
+ try{entries=await B.downloads.search({filenameRegex:'arkiv'});}
  catch{return;}
  for(const entry of Array.isArray(entries)?entries:[]){
   const name=String(entry?.filename||'').replace(/\\/g,'/');

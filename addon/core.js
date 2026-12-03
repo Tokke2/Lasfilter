@@ -481,10 +481,31 @@ function conditionPass(c,values,now){
  if(c.pseudo)return true; /* pseudovillkor är redan prövade i blockReason */
  return condHit(c,values,now);
 }
+/* Det faktiska värdet som villkoret jämfördes mot. Det gör förklaringen till en
+   inspektör i stället för en gissning: "Ämne innehåller faktura" kan visas
+   tillsammans med mejlets ämne, och storlek/datum med sina verkliga värden. */
+function actualValue(c,values){
+ if(c.pseudo)return '';
+ if(c.field==='size'){
+  const n=values.size;
+  if(!Number.isFinite(n))return '';
+  return (Math.round(n/102.4)/10).toFixed(1).replace(/\.0$/,'')+' kB';
+ }
+ if(c.field==='date'){
+  const n=values.date;
+  if(!Number.isFinite(n))return '';
+  return new Date(n).toISOString().slice(0,10);
+ }
+ const raw=values[c.field];
+ return typeof raw==='string'?raw.slice(0,160):'';
+}
 function explainRule(rule,message,{now=Date.now(),moveMode='read',displayed=false,queueContains=false,recordsContains=false,arrived=false}={}){
  const reason=blockReason(rule,message,{arrived});
  const values=valuesFor(message);
- const rows=rule.conditions.map(c=>({text:conditionText(c),ok:conditionPass(c,values,now)}));
+ const rows=rule.conditions.map(c=>{
+  const ok=conditionPass(c,values,now);
+  return {text:conditionText(c),ok,field:c.field,op:c.op,value:c.value,actual:actualValue(c,values)};
+ });
  const hits=rule.conditions.filter(c=>conditionPass(c,values,now)).length;
  const ruleHit=rule.match==='any'?hits>0:hits===rule.conditions.length;
  /* Lägesvillkoren prövas bara om regeln i övrigt matchar. */
@@ -504,8 +525,10 @@ function explainRule(rule,message,{now=Date.now(),moveMode='read',displayed=fals
   for(const row of rows)if(!row.ok)state.push({text:row.text+' – stämmer inte på det här mejlet',ok:false});
  }
  const target=ruleHit?targetFor(rule,message):'';
+ const decision=reason?'blocked':(!ruleHit?'no_match':(state.some(x=>!x.ok)?'waiting':(arrived?'arrived':'ready')));
  return {id:rule.id,name:rule.name,enabled:rule.enabled,scope:rule.scope,matches:ruleHit,
-  conditions:rows,state,reason:reason?reason.value:'',target,arrived:!!arrived};
+  conditions:rows,state,reason:reason?reason.value:'',target,arrived:!!arrived,
+  hits,total:rule.conditions.length,matchMode:rule.match==='any'?'any':'all',decision};
 }
 /* Vilken regel som faktiskt skulle flytta mejlet: första aktiva träff i listordning. */
 function whyHere(rules,message,{now=Date.now(),moveMode='read',displayed=false,queueContains=false,recordsContains=false,sourceOk=true}={}){

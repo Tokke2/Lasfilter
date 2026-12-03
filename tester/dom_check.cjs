@@ -364,6 +364,10 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  check(/faktura@fortnox\.se|fiktivt testmeddelande/.test(whyText()),'den visar vilket mejl det gäller: "'+whyText().slice(0,110)+'…"');
  check(/Fortnox fakturor/.test(whyText()),'den namnger regeln som gäller');
  check(/skulle flytta mejlet till|ligger i målmappen|ligger redan/.test(whyText()),'och säger vad som händer med mejlet');
+ check(/Regelns väg – villkor för villkor/.test(whyText()),'regelinspektören visar en tidslinje');
+ check(doc.querySelectorAll('.why-step').length>0,'tidslinjen har minst ett villkor');
+ check(/Mejlet har:/.test(whyText()),'varje villkor visar mejlets faktiska värde');
+ check(/Slutsats:/.test(whyText()),'och tidslinjen avslutas med en slutsats');
  check(!/undefined|\{name\}|\{subject\}/.test(whyText()),'inga ofyllda platshållare');
  check(doc.querySelector('.why-all')!==null,'alla prövade regler går att fälla ut');
  check(/Uppslaget läser bara mejlets huvuden/.test(whyText()),'och panelen lovar att ingenting ändras');

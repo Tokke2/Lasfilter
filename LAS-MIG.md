@@ -6,6 +6,13 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.45
+
+- **Regelinspektör 2.0:** panelen **🔍 Varför ligger mejlet här?** visar nu en tidslinje för regeln – varje villkor med mejlets faktiska värde, om det stämde, hur många villkor som krävdes (alla eller minst ett) och en tydlig slutsats. Det gäller både regeln som vinner och den närmaste regeln när ingen matchar.
+- **Ingen gissning:** storlek visas i kB, datum som ÅÅÅÅ-MM-DD och avsändare/ämne/mottagare med det värde som faktiskt jämfördes. Panelen läser fortfarande bara mejlets huvuden och ändrar eller flyttar ingenting.
+
+Verifierat med **626 automatiska tester**, **581 DOM-kontroller** och **104 Chromium-layoutkontroller** (320–2 560 px, ljust/mörkt, alla fem vyer och regelinspektören).
+
 ## Nyheter i 1.0.44
 
 - **Arkivstädningen fungerar även på Windows:** sökningen efter gamla arkivmappar matchar både `/` och `\`, och rensningen kontrollerar den normaliserade sökvägen innan något tas bort. Dagens tre filer och sjudagarsarkivet är oförändrade.
@@ -269,6 +276,8 @@ Panelen svarar på tre saker:
 1. **Vilken regel som gäller** och vart mejlet skulle flyttas: *"Regeln 'Fakturor' gäller och skulle flytta mejlet till Jobb · Fakturor."*
 2. **Vad som stoppar flytten**, om något gör det: mejlet är oläst men regeln flyttar bara lästa, mejlet visas just nu, det ligger redan i kön, det är redan hanterat, målmappen hittades inte.
 3. **Varför ingen regel matchar**, när ingen gör det – med de tre närmaste reglerna och de villkor som fällde avgörandet: *"'Nyhetsbrev' – 1 av 3 villkor stämmer · Ämne innehåller nyhetsbrev – matchar inte."*
+
+Under svaret finns **Regelns väg – villkor för villkor**: en numrerad tidslinje med ✓/✗, det faktiska värdet (*"Mejlet har: example.se"*, *"Mejlet har: 2 kB"*), antalet villkor som stämmer, om regeln kräver alla eller minst ett, och en slutsats – *redo att flytta*, *läget stoppar*, *villkoren räcker inte* eller *ligger redan i målmappen*. Tidslinjen visas även för den närmaste regeln när ingen matchar, så att man ser exakt vilket villkor som fällde avgörandet.
 
 Under **Alla regler som prövas** listas varje regel med en rad: *matchar*, *matchar inte*, *annan mapp*, *avstängd* eller *stoppad*. Där ser man direkt om en annan regel tog mejlet före.
 
@@ -970,7 +979,7 @@ Testerna är nu 353 stycken plus 188 DOM-kontroller, och de nya vaktar just det 
 - **Automatiskt varje timme:** standardintervallet är 60 minuter och körs vid sidan av den händelsestyrda bevakningen av inkommande mejl. Statusraden visar nästa automatiska körning.
 - **Säkerhetsbromsen:** en regel som plötsligt vill flytta tio gånger fler mejl än vanligt – och minst 50 – stoppas innan något flyttas. Raden högst upp erbjuder *Flytta ändå* eller *Stäng av regeln*, och ingenting rör sig förrän du har svarat.
 - **Konfliktvarning:** två aktiva regler som kan träffa samma mejl och skicka det till olika mappar får en varning i regellistan, med förklaring om vilken som ligger först och vinner. Analysen är försiktig och varnar bara när den kan visa att båda verkligen kan matcha.
-- **"Varför ligger det här mejlet här?":** markera ett mejl och få veta vilken regel som gäller, vart det skulle flyttas och vad som i så fall stoppar – villkor för villkor, med de närmaste reglerna när ingen matchar.
+- **"Varför ligger det här mejlet här?":** markera ett mejl och få veta vilken regel som gäller, vart det skulle flyttas och vad som i så fall stoppar – med en tidslinje där varje villkor visar mejlets faktiska värde och en tydlig slutsats. De närmaste reglerna visas när ingen matchar.
 - **Provkörning per regel:** kryssa *Provkör i 7 dagar* och regeln räknar vad den skulle ha flyttat utan att röra något. Efter veckan väljer du aktivera, förlänga eller stänga av – och räkningen är exakt, aldrig samma mejl två gånger.
 - **Lär av din flytt:** flyttar du själv tre mejl från samma domän till samma mapp föreslår SortBro en regel. Bara domän, mapp och antal sparas, och inget skapas utan ett klick.
 - **Fönstervalet vid regelskapning:** *Öppna olästa mejl i ett nytt fönster efter flytten* är regelns eget val, gråtonat när regeln inte flyttar olästa mejl.

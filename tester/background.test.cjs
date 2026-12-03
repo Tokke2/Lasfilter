@@ -1019,6 +1019,8 @@ test('uppslaget svarar med mappnamn i klartext, inte bara id',async()=>{
  assert.equal(out.winnerName,'Jobb · Fakturor','målmappen skrivs i klartext');
  assert.equal(out.message.folderName,'Jobb · Inkorg','och källmappen likaså');
  assert.equal(out.message.subject,'Faktura 1','ämnet följer med');
+ assert.equal(out.rules[0].conditions[0].actual,'x.se','regelinspektören får det faktiska värdet');
+ assert.equal(out.rules[0].decision,'ready','och en tydlig slutsats');
  assert.equal(engine.config.rules.length,1);
 });
 

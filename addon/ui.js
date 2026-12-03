@@ -565,6 +565,17 @@ const I18N={
   whyRuleOff:'avstängd',
   whyRuleOtherFolder:'annan mapp',
   whyRuleHeld:'stoppad',
+  whyTimeline:'Regelns väg – villkor för villkor',
+  whyHits:'{hit} av {total} villkor stämmer · {mode}',
+  whyModeAll:'alla måste stämma',
+  whyModeAny:'minst ett räcker',
+  whyActual:'Mejlet har: {value}',
+  whyMissing:'saknas',
+  whyDecisionReady:'Slutsats: regeln är redo att flytta mejlet.',
+  whyDecisionWaiting:'Slutsats: villkoren stämmer, men läget stoppar flytten.',
+  whyDecisionNoMatch:'Slutsats: villkoren räcker inte för den här regeln.',
+  whyDecisionBlocked:'Slutsats: regeln kan inte gälla det här mejlet.',
+  whyDecisionArrived:'Slutsats: mejlet ligger redan i regelns målmapp.',
   whyNoSelection:'Markera ett mejl i Thunderbird först – ett enda mejl.',
   whyFooter:'Uppslaget läser bara mejlets huvuden och ändrar ingenting.',
   conflictWinner:'Den här regeln ligger först och vinner.',
@@ -1472,6 +1483,17 @@ const I18N={
   whyRuleOff:'disabled',
   whyRuleOtherFolder:'other folder',
   whyRuleHeld:'stopped',
+  whyTimeline:'The rule’s path – condition by condition',
+  whyHits:'{hit} of {total} conditions match · {mode}',
+  whyModeAll:'all must match',
+  whyModeAny:'at least one is enough',
+  whyActual:'The email has: {value}',
+  whyMissing:'missing',
+  whyDecisionReady:'Conclusion: the rule is ready to move the email.',
+  whyDecisionWaiting:'Conclusion: the conditions match, but the current state stops the move.',
+  whyDecisionNoMatch:'Conclusion: the conditions are not enough for this rule.',
+  whyDecisionBlocked:'Conclusion: the rule cannot apply to this email.',
+  whyDecisionArrived:'Conclusion: the email is already in the rule’s target folder.',
   whyNoSelection:'Select an email in Thunderbird first – a single email.',
   whyFooter:'The lookup reads only the email headers and changes nothing.',
   conflictWinner:'This rule comes first and wins.',
@@ -3801,6 +3823,32 @@ async function runAllRules(){
  }
 }
 
+/* Regelinspektören: en rad per villkor med det faktiska värdet och en tydlig
+   slutsats. Den bygger bara på det som whyHere redan har läst – inga nya anrop
+   och ingen ändring av mejlet. */
+function whyTimeline(info){
+ const box=el('div','why-timeline');
+ box.append(el('strong','',T('whyTimeline')));
+ const total=Number.isFinite(info.total)?info.total:(info.conditions||[]).length;
+ const hit=Number.isFinite(info.hits)?info.hits:(info.conditions||[]).filter(c=>c.ok).length;
+ const mode=T(info.matchMode==='any'?'whyModeAny':'whyModeAll');
+ box.append(el('p','muted why-hits',T('whyHits').replace('{hit}',String(hit)).replace('{total}',String(total)).replace('{mode}',mode)));
+ const list=el('ol','why-steps');
+ list.setAttribute('aria-label',T('whyTimeline'));
+ for(const c of info.conditions||[]){
+  const li=el('li','why-step '+(c.ok?'why-ok':'why-no'));
+  const mark=el('span','why-step-mark',c.ok?'✓':'✗');mark.setAttribute('aria-hidden','true');
+  const body=el('span','why-step-body');
+  body.append(el('span','why-step-text',c.text||''));
+  body.append(el('span','why-step-actual',T('whyActual').replace('{value}',c.actual||T('whyMissing'))));
+  li.append(mark,body);list.append(li);
+ }
+ box.append(list);
+ const decision={ready:'whyDecisionReady',waiting:'whyDecisionWaiting',no_match:'whyDecisionNoMatch',blocked:'whyDecisionBlocked',arrived:'whyDecisionArrived'}[info.decision]||'whyDecisionNoMatch';
+ box.append(el('p','why-decision '+(info.decision==='ready'||info.decision==='arrived'?'why-ok':'why-wait'),T(decision)));
+ return box;
+}
+
 /* 🔍 Varför ligger det här mejlet här? Ett omvänt uppslag för det mejl du markerat:
    vilken regel som gäller, vart mejlet skulle ta vägen, och vad som i så fall stoppar. */
 async function whyIsHere(){
@@ -3835,9 +3883,9 @@ async function whyIsHere(){
   box.append(el('strong','',T('whyBlockedBy')));
   const ul=el('ul','why-list');
   for(const st of winner.state)ul.append(el('li','why-'+st.ok?'ok':'wait',st.text));
-  box.append(ul);panel.append(...lines.map(([text,kind])=>el('p','why-'+kind,text)),box);
+  box.append(ul);panel.append(...lines.map(([text,kind])=>el('p','why-'+kind,text)),whyTimeline(winner),box);
  }else{
-  panel.append(...lines.map(([text,kind])=>el('p','why-'+kind,text)));
+  panel.append(...lines.map(([text,kind])=>el('p','why-'+kind,text)),...(winner?[whyTimeline(winner)]:[]));
  }
  /* 3. Närmast, när ingen regel matchar: hur många villkor som stämde. */
  if(!r.winner){
@@ -3854,6 +3902,7 @@ async function whyIsHere(){
     for(const c of e.x.conditions.filter(c=>!c.ok).slice(0,3))ul.append(el('li','why-cond','· '+c.text+' – '+T('whyRuleNo')));
    }
    box.append(ul);panel.append(box);
+   if(near[0])panel.append(whyTimeline(near[0].x));
   }
  }
  /* 4. Alla regler som prövades, med en rad var. */

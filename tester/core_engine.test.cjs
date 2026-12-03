@@ -1187,6 +1187,16 @@ test('whyHere: visar vilka villkor som stämde, villkor för villkor',()=>{
  assert.ok(info.state.some(s=>/större än 5000 kB/.test(s.text)&&/stämmer inte/.test(s.text)),'och det sägs i klartext: '+JSON.stringify(info.state));
 });
 
+test('regelinspektören visar faktiskt värde och en tydlig slutsats',()=>{
+ const rule=mkRule('inspektion',{target:'fin',conditions:[cmp('domain','equals','example.se'),cmp('size','larger','5000')]});
+ const out=C.whyHere([rule],whyMsg());
+ const info=out.rules[0];
+ assert.equal(info.hits,1);assert.equal(info.total,2);assert.equal(info.matchMode,'all');
+ assert.equal(info.conditions[0].actual,'example.se');
+ assert.equal(info.conditions[1].actual,'2 kB','storleken visas i kB, inte som rått antal byte');
+ assert.equal(info.decision,'no_match');
+ assert.equal(info.conditions[1].ok,false);
+});
 test('whyHere: ELLER-regel matchar på ett enda villkor',()=>{
  const rule=mkRule('eller',{match:'any',target:'fin',conditions:[cmp('domain','equals','annan.se'),cmp('subject','contains','faktura')]});
  const out=C.whyHere([rule],whyMsg());

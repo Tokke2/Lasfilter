@@ -101,6 +101,18 @@ App.resolveErrorKind=kind=>{
  App.changed();
  return true;
 };
+App.clearLegacyDisplayFault=()=>{
+ /* Fram till 1.0.40 stoppade en utebliven visningsfråga hela motorn. Från
+    1.0.41 väntar den i stället. En gammal spärr som ligger kvar i hälsoläget
+    ska därför inte återuppstå som "STOPPAD" efter en uppdatering. */
+ const e=App.engine;
+ if(!e||e.fault!=='display_error')return false;
+ e.fault='';e.failure=null;e.displayFailures=0;e.displayRetryAt=0;e.displayWarned=false;
+ try{e.saveHealth?.().catch(()=>{});}catch{}
+ App.log('debug',0,'äldre visningsstopp rensat vid start - visningsfrågan väntar i stället');
+ App.changed();
+ return true;
+};
 App.clearResolvedOnStart=()=>{
  /* Historiska fel som hör till den gamla visnings- eller oläståterställningen
     är inte aktiva om motorn startar utan spärr. Nya fel av samma slag skapas
@@ -1473,6 +1485,9 @@ App.ready=(async()=>{
  const savedSweep=Number(data.sweepAt);
  if(Number.isFinite(savedSweep)&&savedSweep>0){App.lastAutoSweep=savedSweep;if(!App.engine.lastSweep)App.engine.lastSweep=savedSweep;}
  App.log('start');
+ /* En visningsspärr från en äldre version är inte längre ett stopp. Rensa den
+    innan felloggen städas, så att uppdateringen inte visar en falsk "STOPPAD". */
+ App.clearLegacyDisplayFault();
  /* Historiska fel som hör till en redan rättad version ska inte ligga kvar i
     felloggen och se ut som om de fortfarande pågår. */
  App.clearResolvedOnStart();

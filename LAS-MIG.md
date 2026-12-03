@@ -6,6 +6,14 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.47
+
+- **Gammalt visningsstopp rensas vid start:** en sparad `display_error`-spärr från versioner före 1.0.41 återuppstår inte längre som **STOPPAD** efter uppdateringen. SortBro väntar i stället på visningsfrågan och flyttar ingenting medan svaret är okänt.
+- **Feloggen städas i samma steg:** den historiska visningsspärren tas bort när motorn startar frisk, så felloggen inte visar ett fel som redan är åtgärdat.
+- **Automatisk omstart är kvar** för andra stopp, men en gammal visningsspärr behöver inte längre vänta i 20 minuter.
+
+Verifierat med **627 automatiska tester** och **581 DOM-kontroller**; den tidigare Chromium-layoutkontrollen (104 kontroller) påverkas inte av denna bakgrundsändring.
+
 ## Nyheter i 1.0.46
 
 - **Bara en branch:** `main` är borttagen och GitHubs standardbranch är `arena/4044d6f0-lasfilter`. Den gamla huvudhistoriken finns kvar i taggen `archive/main-91d6ab2`. Inga merges eller PR:er har använts.

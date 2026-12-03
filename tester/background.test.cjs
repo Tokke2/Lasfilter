@@ -1924,20 +1924,30 @@ test('restoring a legacy backup never restores a count brake or enables its disa
  assert.equal(out.brakeHolds,undefined);
 });
 
+test('äldre visningsstopp rensas vid start i stället för att visas som STOPPAD',async()=>{
+ const Engine=require('../addon/engine.js'),e=new Engine({},C.defaults());
+ const issue=e.issue('display_error',{phase:'display_check',reason:'timeout',called:false});
+ const {app,stored}=await healthBackground({health:{global:issue,holds:[]}});
+ await app.writeChain;
+ assert.equal(app.engine.fault,'','den gamla visningsspärren ska inte återuppstå');
+ assert.equal(app.engine.failure,null);
+ assert.equal(stored.health.global,null,'hälsoläget skrivs rent');
+ assert(app.logs.some(x=>/äldre visningsstopp rensat vid start/.test(x.data?.detail||'')),'det syns i loggen');
+});
 /* Automatisk omstart 20 minuter efter ett stopp (1.0.40). */
-test('auto-restart: display stop clears itself after 20 minutes and survives startup',async()=>{
+test('auto-restart: a saved stop clears itself after 20 minutes and survives startup',async()=>{
  const Engine=require('../addon/engine.js'),e=new Engine({},C.defaults());
  const {tick}=await loadBackground();const at=tick.now()-5*60000;
- const issue={...e.issue('display_error',{phase:'display_check',reason:'timeout',called:false}),at};
+ const issue={...e.issue('internal_error',{phase:'unknown',reason:'api_error',called:false}),at};
  const {app,stored,tick:t2}=await healthBackground({health:{global:issue,holds:[]}});
- assert.equal(app.engine.fault,'display_error');
+ assert.equal(app.engine.fault,'internal_error');
  const now=t2.now();
  /* Stopptiden kommer från det sparade hälsoläget, inte från uppstarten. */
  const due=app.autoRestartAt(now);assert(due);assert(Math.abs(due-(issue.at+20*60000))<1000||due<=now+20*60000);
- assert.equal(await app.maybeAutoRestart(due-1000),false);assert.equal(app.engine.fault,'display_error');
+ assert.equal(await app.maybeAutoRestart(due-1000),false);assert.equal(app.engine.fault,'internal_error');
  assert.equal(await app.maybeAutoRestart(due+1),true);
  assert.equal(app.engine.fault,'');assert.equal(stored.health.global,null);
- assert(app.logs.some(x=>/startades om automatiskt efter stopp \(display_error\)/.test(x.data?.detail||'')));
+ assert(app.logs.some(x=>/startades om automatiskt efter stopp \(internal_error\)/.test(x.data?.detail||'')));
  assert.equal(app.snapshot().autoRestartAt,null);
 });
 test('auto-restart: uncertain move and journal with attempted records are never cleared automatically',async()=>{

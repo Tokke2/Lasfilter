@@ -6,6 +6,11 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.46
+
+- **Bara en branch:** `main` är borttagen och GitHubs standardbranch är `arena/4044d6f0-lasfilter`. Den gamla huvudhistoriken finns kvar i taggen `archive/main-91d6ab2`. Inga merges eller PR:er har använts.
+- **Regelinspektören från 1.0.45 är oförändrad:** tidslinjen visar fortfarande varje villkors faktiska värde och en tydlig slutsats.
+
 ## Nyheter i 1.0.45
 
 - **Regelinspektör 2.0:** panelen **🔍 Varför ligger mejlet här?** visar nu en tidslinje för regeln – varje villkor med mejlets faktiska värde, om det stämde, hur många villkor som krävdes (alla eller minst ett) och en tydlig slutsats. Det gäller både regeln som vinner och den närmaste regeln när ingen matchar.
@@ -28,7 +33,7 @@ Verifierat med **626 automatiska tester**, **581 DOM-kontroller** och **104 Chro
 - **Gårdagens logg arkiveras:** de tre filerna flyttas till `Lasfilter/logs/arkiv/ÅÅÅÅ-MM-DD/` och raderas automatiskt efter **7 dagar**. Dagens filer skrivs alltid om på samma plats, så det finns aldrig mer än tre aktuella loggfiler.
 - **Felloggen visar bara sådant som inte är åtgärdat:** när en visningskontroll, oläståterställning, flytt, svep eller automatisk omstart lyckas tas just den feltypen bort automatiskt. Historiska fel från äldre versioner rensas vid en frisk start. Den manuella knappen **Rensa åtgärdade fel** finns kvar för resten.
 - **Säker skrivning:** ett misslyckat filanrop försöker igen efter högst en minut i stället för att starta en oändlig skrivloop. Felloggen skrivs även när de andra filerna inte kunde sparas.
-- **En arbetsbranch:** allt arbete, alla releaser och alla uppdateringar går från `arena/4044d6f0-lasfilter`. `main` används inte. GitHub-rollen i den här sessionen saknade behörighet att byta standardbranch, så `main` ligger kvar som en orörd baslinje; dess historik är bevarad som arkivtaggen `archive/main-91d6ab2`.
+- **En arbetsbranch:** allt arbete, alla releaser och alla uppdateringar går från `arena/4044d6f0-lasfilter`, som också är GitHubs standardbranch. `main` är borttagen; den gamla historiken finns i arkivtaggen `archive/main-91d6ab2`.
 
 Verifierat med **625 automatiska tester**, **577 DOM-kontroller** och **822 Chromium-layoutkontroller** (320–2 560 px, ljust/mörkt, fem vyer).
 

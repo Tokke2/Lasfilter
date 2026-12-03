@@ -3765,3 +3765,13 @@ th[aria-sort="descending"] .log-sort-mark {
   overflow: auto;
   overscroll-behavior: contain;
 }
+
+/* 1.0.41: väntan på Thunderbirds visningssvar är ett tillstånd, inte en spärr */
+.notice.waiting {
+  background: #e7f3f0;
+  color: #175d50;
+}
+
+#displayRetry {
+  margin: -6px 0 14px;
+}

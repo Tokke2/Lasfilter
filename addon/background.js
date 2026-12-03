@@ -984,7 +984,7 @@ App.snapshot=()=>{
  const e=App.engine;
  return {config:e.config,prefs:App.prefs,readerPause:App.readerPauseState(),stats:e.stats,queued:e.pending.size,blocked:e.blocked(),inflight:e.inflight.size,
    health:e.healthState?.()||{global:null,holds:[]},fault:e.fault,lastCheck:e.lastCheck,moveMode:e.config.moveMode,hourly:e.config.hourly,sweepMinutes:e.config.sweepMinutes,newInboxDirect:e.config.newInboxDirect,openWindow:e.config.openWindow,
-   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
+   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),display:e.displayState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
    enabledRules:e.config.rules.filter(r=>r.enabled).length,installType:App.selfInfo.installType,paths:App.paths,
    backups:App.backups.map((x,i)=>({index:i,time:x.time,count:x.config.rules.length})),
    /* Provkörning och inlärda förslag följer med i statusen så att gränssnittet
@@ -1225,6 +1225,9 @@ App.handle=async msg=>{
    App.log('error',0,'ui: '+code);return {ok:true};
   }
   case 'exportLog':return {format:'lasfilter-technical-log',version:1,events:C.cleanLogs(App.logs)};
+  case 'retryDisplay':return App.write(async()=>{
+   App.engine.retryDisplay();App.kick();return App.snapshot();
+  });
   case 'clearErrors':return App.mutate(async()=>{
    if(msg.confirmed!==true)throw new C.RuleError('bad_request');
    /* Endast åtgärdade fel får rensas. En aktiv spärr eller ett pågående jobb

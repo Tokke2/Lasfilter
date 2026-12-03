@@ -1411,6 +1411,16 @@ test('åtgärdade fel kan rensas men aldrig medan en spärr är aktiv',async()=>
  assert.equal(app.errorLogs.length,1,'aktiva fel får inte rensas');
 });
 
+test('visningsväntan kan startas om utan att röra loggen eller reglerna',async()=>{
+ const {app}=await loadBackground();const engine=fakeEngineWithRules(app);let retried=0;
+ engine.displayState=()=>({waiting:true,attempts:10,retryAt:Date.now()+300000});
+ engine.retryDisplay=()=>{retried++;engine.displayState=()=>({waiting:false,attempts:0,retryAt:0});};
+ const out=await app.handle({type:'retryDisplay'});
+ assert.equal(retried,1,'motorn ska få en ny chans direkt');
+ assert.equal(out.display.waiting,false,'statusen ska visa att väntan är över');
+ assert.equal(out.logs.filter(x=>x.event==='error').length,0,'inga nya felposter ska skapas av ett nytt försök');
+});
+
 test('uppdateringskontrollen körs en gång per dygn',async()=>{
  const {app}=await loadBackground();
  app.updateDay='';

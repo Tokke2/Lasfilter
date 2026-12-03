@@ -315,6 +315,14 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  check(doc.querySelector('#logRows tr')!==logFirst,'den nya raden hamnar överst');
  check(logFirst.parentNode!==null,'de gamla raderna behålls i stället för att byggas om');
  check(/rittestet/.test(doc.querySelector('#logRows tr').textContent),'den nya raden syns');
+ /* En långsam visningsfråga är en väntan, inte en spärr: texten ska förklara
+    att inget flyttas och knappen ska ge ett omedelbart nytt försök. */
+ const savedDisplay=w.eval('JSON.stringify(state.display||null)');
+ w.eval('state.display={waiting:true,attempts:10,retryAt:Date.now()+60000};renderStatus(state)');
+ check(!el('notice').hidden&&/svarar inte/.test(txt('notice')),'väntan på Thunderbird visas som ett eget besked');
+ check(!el('displayRetry').hidden,'det går att försöka igen direkt');
+ w.eval('state.display=JSON.parse(\''+String(savedDisplay).replace(/'/g,"\\'")+'\');renderStatus(state)');
+
  w.eval('showView("rules")');
 
  /* Loggkolumnerna ska gå att sortera, och åtgärdade fel ska kunna rensas

@@ -632,6 +632,9 @@ const I18N={
   noticeStoppedPrefix:'STOPPAD: ',
   noticeStoppedSuffix:' Inga fler automatiska försök görs innan problemet är åtgärdat.',
   noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
+  noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}.',
+  displayRetry:'Försök igen nu',
+  toastDisplayRetry:'Visningskontrollen startades om',
   lastCheckPrefix:'Senaste kontroll: ',
   lastCheckCountSuffix:' mejl kontrollerade sedan start',
   lastCheckWaiting:'Bevakningen väntar på ett matchande mejl',
@@ -1536,6 +1539,9 @@ const I18N={
   noticeStoppedPrefix:'STOPPED: ',
   noticeStoppedSuffix:' No further automatic attempts will run until the issue is resolved.',
   noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
+  noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}.',
+  displayRetry:'Try again now',
+  toastDisplayRetry:'Display check restarted',
   lastCheckPrefix:'Last check: ',
   lastCheckCountSuffix:' emails checked since start',
   lastCheckWaiting:'Waiting for a matching email',
@@ -2496,7 +2502,20 @@ function renderStatus(next){
  $('sweepNow').disabled=!!state.fault||cfg.paused||!rulesReady;$('sweepNow').textContent=state.queued?T('sweepQueueNow'):T('sweepRunNow');
  if($('clearFault'))$('clearFault').hidden=!state.fault&&!state.blocked&&!state.health?.holds?.length;
  renderInstallWarning(state);
- $('notice').hidden=!state.fault;$('notice').className='notice error';$('notice').textContent=state.fault?T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',new Date(state.autoRestartAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})):T('noticeStoppedSuffix')):'';
+ const notice=$('notice'),displayRetry=$('displayRetry'),displayWait=state.display||{};
+ if(state.fault){
+  notice.hidden=false;notice.className='notice error';
+  notice.textContent=T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',new Date(state.autoRestartAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})):T('noticeStoppedSuffix'));
+  if(displayRetry)displayRetry.hidden=true;
+ }else if(displayWait.waiting){
+  notice.hidden=false;notice.className='notice waiting';
+  const when=displayWait.retryAt?new Date(displayWait.retryAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';
+  notice.textContent=T('noticeDisplayWaiting').replace('{time}',when);
+  if(displayRetry)displayRetry.hidden=false;
+ }else{
+  notice.hidden=true;notice.className='notice';notice.textContent='';
+  if(displayRetry)displayRetry.hidden=true;
+ }
  $('lastCheck').textContent=state.lastCheck?T('lastCheckPrefix')+new Date(state.lastCheck).toLocaleTimeString(locale())+' · '+state.stats.checks+T('lastCheckCountSuffix'):T('lastCheckWaiting');
  if($('autoRunInfo')){
   const n=state.config.rules.filter(r=>r.enabled).length;
@@ -4053,6 +4072,10 @@ handle('copyErrors','click',async()=>{
 handle('clearErrors','click',async()=>{
  if(!confirm(T('clearErrorsConfirm')))return;
  try{renderStatus(await rpc('clearErrors',{confirmed:true}));toast(T('toastErrorsCleared'));}catch(e){alertError(e);}
+});
+handle('displayRetry','click',async()=>{
+ const button=$('displayRetry');if(button)button.disabled=true;
+ try{renderStatus(await rpc('retryDisplay'));toast(T('toastDisplayRetry'));}catch(e){alertError(e);}finally{if(button)button.disabled=false;}
 });
 for(const button of (document.querySelectorAll?.('.log-sort')||[]))button.addEventListener('click',()=>{
  const key=button.dataset.sort;

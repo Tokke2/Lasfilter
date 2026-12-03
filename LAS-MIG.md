@@ -6,9 +6,18 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.41
+
+- **Visningsfrågan kan inte längre stoppa SortBro:** när Thunderbird inte svarar på `getDisplayedMessages` provas även `getDisplayedMessage` för samma flik. Svarar ingen av dem väntar SortBro i stället för att sätta en spärr. Inga mejl flyttas medan svaret är okänt, men bevakningen fortsätter och nästa försök görs automatiskt.
+- **Ett eget vänteläge i gränssnittet:** gult besked med klockslag för nästa försök och knappen **Försök igen nu**. Det är inte samma sak som ett stopp och kräver ingen manuell rensning.
+- **Lugnare logg:** en långsam visningsfråga loggas som en enda informationsrad, inte som ett nytt `display_error` varje gång. Historiska fel från äldre versioner ligger kvar i 7-dagarsarkivet tills de gallras eller du väljer **Rensa åtgärdade fel**.
+- **Säkerhetsregeln är oförändrad:** om svaret är okänt flyttas ingenting. Direktläge och regler som inte väntar på stängd visning påverkas inte.
+
+Verifierat med **623 automatiska tester** (nya tester för fallback, vänteläge och omedelbart nytt försök), **577 DOM-kontroller** och **822 Chromium-layoutkontroller** (320–2 560 px, ljust/mörkt, fem vyer).
+
 ## Nyheter i 1.0.40
 
-- **Seg visningskontroll stoppar inte längre motorn:** när Thunderbird inte hinner svara på vilket mejl som visas (tidigare efter 0,4 s) skjuts just den flytten upp och provas igen efter 5 s, 15 s, 30 s, 1 min, 2 min och sedan var 5:e minut. Tidsgränsen är nu 2–2,5 s och växer för varje försök (högst 8 s). Under tiden flyttas inget som kan vara öppet; direktregler och bevakningen fortsätter som vanligt. Först efter 10 misslyckanden i rad stoppas motorn.
+- **Seg visningskontroll stoppar inte längre motorn:** när Thunderbird inte hinner svara på vilket mejl som visas (tidigare efter 0,4 s) skjuts just den flytten upp och provas igen efter 5 s, 15 s, 30 s, 1 min, 2 min och sedan var 5:e minut. Tidsgränsen är nu 2–2,5 s och växer för varje försök (högst 8 s). Under tiden flyttas inget som kan vara öppet; direktregler och bevakningen fortsätter som vanligt. Efter 10 misslyckanden i rad väntar SortBro fem minuter i taget i stället för att skapa en spärr.
 - **Automatisk omstart efter 20 minuter:** om bevakningen ändå stoppas försöker SortBro starta den igen 20 minuter senare, även om Thunderbird startats om under tiden. Därefter körs ett svep för att ta igen det som missats. Ett **osäkert flyttförsök** och **oläsbar lagring** startas aldrig om automatiskt – där krävs fortfarande **Rensa spärr och fortsätt**. En paus som du själv har valt ligger kvar. Felrutan visar klockslaget för nästa försök.
 - **Olästa mejl hittas igen efter IMAP-synk:** när ett flyttat mejl ska hållas oläst och Thunderbird har bytt mejlets id i målmappen letas det upp igen via Message-ID. Raden `aterstall_olast_misslyckades` ersätts av en enda informationsrad när mejlet inte går att hitta.
 - **Tydligare logg:** återställningen av ett sparat stopp vid uppstart skriver vad som hände, i stället för en tom felrad. Mejl som markeras lästa i en regels målmapp loggas som **redan i målmappen**, och mejl där regeln finns men läsläget inte tillåter flytt loggas som sådana, i stället för ”ingen regel matchar”.

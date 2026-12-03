@@ -12,7 +12,7 @@ class Engine {
   this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;
   /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
      väntetid i stället för att hela motorn stoppas. */
-  this.displayFailures=0;this.displayRetryAt=0;
+  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -126,24 +126,56 @@ class Engine {
  displayMaxFailures(){return this.hooks.displayMaxFailures??10;}
  displayOk(){
   if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)');
-  this.displayFailures=0;this.displayRetryAt=0;
+  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
  }
+ displayState(){return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0};}
+ retryDisplay(){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.change();}
  /* En osäker visningskontroll betyder "vet inte" – då flyttas ingenting just nu.
-    Att vänta är lika säkert som att stoppa, men bevakningen fortsätter för andra
-    mejl. Först efter många misslyckanden i rad stoppas motorn. */
+    Att vänta är lika säkert som att stoppa, men bevakningen ska inte fastna i
+    en spärr bara för att Thunderbird är långsam. Vi fortsätter försöka med
+    växande paus; efter taket väntar vi fem minuter i taget. */
  deferDisplay(error){
   const reason=H.reason(error),max=this.displayMaxFailures();
-  this.displayFailures++;
-  if(this.displayFailures>=max){
-   this.displayFailures=0;this.displayRetryAt=0;
-   if(!this.fault)this.stop('display_error',{phase:'display_check',reason,called:false});
-   return false;
-  }
+  this.displayFailures=Math.min(max,this.displayFailures+1);
   const wait=this.displayDelay(this.displayFailures);
   this.displayRetryAt=this.now()+wait;
-  this.log('debug',0,'visningskontroll osaker ('+reason+') - flytten vantar '+Math.round(wait/1000)+' s, forsok '+this.displayFailures+' av '+max);
+  if(!this.displayWarned){
+   this.displayWarned=true;
+   this.log('debug',0,'visningskontrollen vantar ('+reason+') - inget flyttas, nytt forsok om '+Math.round(wait/1000)+' s');
+  }
   this.change();
   return true;
+ }
+ /* Två oberoende API-vägar för samma fråga. I vissa Thunderbird-lägen kan
+    getDisplayedMessages hänga medan getDisplayedMessage svarar (eller tvärtom).
+    Vi accepterar bara ett svar som faktiskt beskriver en lista/ett meddelande;
+    annars skjuts flytten upp. Båda vägarna har egen tidsgräns. */
+ async readDisplayedTab(tab){
+  const normalize=(raw,allowEmpty=false)=>{
+   if(Array.isArray(raw))return raw;
+   if(Array.isArray(raw?.messages))return raw.messages;
+   if(raw&&typeof raw==='object'&&Number.isSafeInteger(raw.id))return [raw];
+   /* En tom flik kan svara null. Det är ett giltigt "inget meddelande visas"
+      i fallback-vägen; i förstavägen kräver vi en riktig lista för att inte
+      missta ett trasigt svar för en tom flik. */
+   if(allowEmpty&&(raw===null||raw===undefined))return [];
+   return null;
+  };
+  const limit=this.displayTimeoutMs(2000);
+  try{
+   const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),limit);
+   const messages=normalize(raw,false);
+   if(messages)return messages;
+  }catch{}
+  if(typeof this.api.messageDisplay.getDisplayedMessage==='function'){
+   try{
+    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessage(tab.id),limit);
+    const messages=normalize(raw,true);
+    if(messages)return messages;
+   }catch{}
+  }
+  this.debug('visningskontroll: flik '+tab.id+' svarade inte');
+  throw new C.RuleError('display_error');
  }
  async readDisplayed(strict=false){
   const ids=new Set(),tabs=await this.withTimeout(this.api.tabs.query({}),this.displayTimeoutMs(2500));
@@ -151,9 +183,7 @@ class Engine {
   const mailTabs=tabs.filter(tab=>['mail','messageDisplay'].includes(tab?.type));
   await Promise.all(mailTabs.map(async tab=>{
    try{
-    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),this.displayTimeoutMs(2000));
-    const messages=Array.isArray(raw)?raw:Array.isArray(raw?.messages)?raw.messages:null;
-    if(!messages)throw new C.RuleError('display_error');
+    const messages=await this.readDisplayedTab(tab);
     for(const m of messages){
      if(Number.isSafeInteger(m?.id))ids.add(m.id);
      // External RFC822 views have a different session ID, including on restart.
@@ -163,7 +193,7 @@ class Engine {
     }
    }catch(error){
     // En flik kan ha stängts mellan listning och kontroll. Bara en bekräftat
-    // försvunnen flik får ignoreras; övriga fel stoppar bevakningen.
+    // försvunnen flik får ignoreras; övriga fel skjuter upp flytten.
     const current=await this.withTimeout(this.api.tabs.query({}),this.displayTimeoutMs(2500));
     if(!Array.isArray(current)||current.some(t=>t.id===tab.id))throw error;
    }
@@ -667,6 +697,7 @@ class Engine {
    /* null = okänt visningsläge: jobb som väntar på stängd visning får vänta,
       direktjobb påverkas inte. */
    let shown=allDirect?new Set():null;
+   if(allDirect&&this.displayFailures){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;}
    if(!allDirect&&this.now()>=this.displayRetryAt){
     try{shown=await this.displayed();}
     catch(error){if(error?.phase!=='display_check')throw error;if(!this.deferDisplay(error))return;}
@@ -686,7 +717,10 @@ class Engine {
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
     await this.process(job,epoch,batchState);
    }
-  }catch(error){if(!this.fault)this.stop(error?.phase==='display_check'?'display_error':'internal_error',{phase:error?.phase||'unknown',reason:H.reason(error),called:false});}
+  }catch(error){
+   if(error?.phase==='display_check'){this.deferDisplay(error);return;}
+   if(!this.fault)this.stop('internal_error',{phase:error?.phase||'unknown',reason:H.reason(error),called:false});
+  }
   finally{
    this.busy=false;this.change();
    if(this.enabled()&&this.pending.size){

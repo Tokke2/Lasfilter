@@ -1508,13 +1508,35 @@ test('slow display check waits, then moves once Thunderbird answers again',async
  assert.equal(f.api.calls.length,1);assert.equal(f.e.stats.moved,1);assert.equal(f.e.displayFailures,0);assert.equal(f.e.fault,'');
  assert(f.debugs.concat(f.logs.map(x=>x?.data?.detail||'')).some(t=>/visningskontroll/.test(t)));
 });
-test('display check deferral grows and finally stops after many failures in a row',async()=>{
+test('display check deferral grows, caps and never turns into a manual lock',async()=>{
  const f=fixture();f.e.hooks.displayTimeout=1;f.e.hooks.displayMaxFailures=3;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
  await f.e.enqueue(f.messages.get(1));
  const waits=[];
- for(let i=0;i<10&&!f.e.fault;i++){await f.e.tick();if(f.e.displayRetryAt)waits.push(f.e.displayRetryAt);f.advance(10*60000);}
- assert.equal(f.e.fault,'display_error');assert.equal(f.e.failure.phase,'display_check');assert.equal(f.api.calls.length,0);
- assert(waits.length>=2&&waits[1]-waits[0]>0);
+ for(let i=0;i<10;i++){await f.e.tick();if(f.e.displayRetryAt)waits.push(f.e.displayRetryAt);f.advance(10*60000);}
+ assert.equal(f.e.fault,'','en långsam Thunderbird ska inte skapa en spärr');
+ assert.equal(f.e.failure,null);
+ assert.equal(f.e.displayFailures,3,'försöken ska stanna vid taket');
+ assert.equal(f.e.displayState().waiting,true,'gränssnittet ska visa väntan');
+ assert.equal(f.api.calls.length,0,'ingenting får flyttas medan svaret är okänt');
+ assert(waits.length>=3&&new Set(waits).size>=2,'väntetiderna ska växa och sedan ligga kvar');
+});
+test('display check can be retried immediately and the move resumes when Thunderbird answers',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;let hang=true;const real=f.api.messageDisplay.getDisplayedMessages;
+ f.api.messageDisplay.getDisplayedMessages=id=>hang?new Promise(()=>{}):real(id);
+ await f.ready();assert.equal(f.e.fault,'');assert(f.e.displayState().waiting);
+ f.e.retryDisplay();assert.equal(f.e.displayState().waiting,false);assert.equal(f.e.displayRetryAt,0);
+ hang=false;await f.e.tick();f.advance();await f.e.tick();
+ assert.equal(f.api.calls.length,1);assert.equal(f.e.stats.moved,1);assert.equal(f.e.fault,'');
+});
+test('display fallback uses getDisplayedMessage when the list call hangs',async()=>{
+ const f=fixture();
+ f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ f.api.messageDisplay.getDisplayedMessage=async id=>({id:1,folder:{id:'inbox',accountId:'a'}});
+ await f.e.enqueue(f.messages.get(1));
+ f.e.hooks.displayTimeout=2;
+ await f.e.tick();
+ assert.equal(f.e.fault,'','fallback ska undvika spärr');
+ assert.equal(f.e.pending.size,1,'visat mejl ska fortfarande hållas kvar');
 });
 test('direct jobs still move while the display check is deferred',async()=>{
  const f=fixture({moveMode:'direct'});f.e.hooks.displayTimeout=1;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});

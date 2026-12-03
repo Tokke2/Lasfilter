@@ -4,13 +4,14 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 
 ## 1. Branch och git
 
-- **Endast en arbetsbranch (hård regel):** `arena/4044d6f0-lasfilter`. Den är både arbetsbranch och standardbranch. Allt arbete, alla commits, alla pushar och alla releasekontroller går till den.
+- **Endast en arbetsbranch (hård regel):** `arena/4044d6f0-lasfilter`. Den ska vara både arbetsbranch och standardbranch. Allt arbete, alla commits, alla pushar och alla releasekontroller går till den.
 - **Arbeta aldrig mot `main`.** `main` får inte användas för utveckling, force-push, merge eller release. När GitHub tillåter ska standardbranchen peka på arbetsbranchen och `main` raderas; en gammal `main` får högst ligga kvar som en arkivtagg.
 - **Skapa aldrig en ny branch** för ett nytt chatmeddelande eller för att en annan chatt börjar om. Fortsätt på den aktuella branchen.
 - **Merge eller pull request är förbjudet.** Publicera via `tools/ship.sh` och tagg, aldrig via PR.
 - Om chatten börjar om och arbetsträdet ser fel ut: hämta `origin/arena/4044d6f0-lasfilter` och återställ till den senaste släppta commiten. Hitta inte på en ny branch.
 - Andra branchar ska tas bort. Deras historik bevaras vid behov som en `archive/...`-tagg, inte som branch.
 - Standardbranchen ska alltid vara den branch som appens uppdatering och chatten arbetar från. Efter varje release kontrolleras att inga andra branchar finns.
+- Om GitHub-rollen saknar behörighet att byta standardbranch får `main` ligga kvar som en orörd, skrivskyddad baslinje. Det ska rapporteras öppet; det får aldrig lösas med merge, PR eller force-push.
 
 ## 2. Release – alltid, vid varje kodändring
 

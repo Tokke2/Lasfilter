@@ -501,6 +501,7 @@ App.runAllRules=async(force=false)=>{
  if(e.pending.size)App.kick();
  /* En manuell körning läser om allt (force); det tidsstyrda svepet använder cachen. */
  const result=await e.sweepAll({force:force===true});
+ App.resolveErrorKind('sweep_error');
  for(const j of e.pending.values())if(j.hiddenSince===null)j.hiddenSince=Date.now()-2500;
  App.kick();
  await Promise.race([e.tick().catch(()=>{}),new Promise(res=>setTimeout(res,350))]);

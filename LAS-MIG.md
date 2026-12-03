@@ -6,13 +6,18 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.43
+
+- **Manuella svep rensar också åtgärdade svepfel:** när ett svep lyckas tas en tidigare `sweep_error` bort ur felloggen, oavsett om svepet startades automatiskt eller med knappen.
+- **Dokumentationen om branch och standardbranch är korrigerad:** arbetet sker endast på `arena/4044d6f0-lasfilter`; `main` är en orörd baslinje eftersom GitHub-rollen i sessionen saknade behörighet att byta standardbranch. Ingen merge eller PR har gjorts.
+
 ## Nyheter i 1.0.42
 
 - **Dagens logg är exakt tre filer:** `lasfilter-logg.txt` (teknisk), `sortbro-aktivitet.txt` (läsbar aktivitet) och `sortbro-fellogg.txt` (samlad fellogg). Alla tre ligger i `Hämtade filer/Lasfilter/logs/`.
 - **Gårdagens logg arkiveras:** de tre filerna flyttas till `Lasfilter/logs/arkiv/ÅÅÅÅ-MM-DD/` och raderas automatiskt efter **7 dagar**. Dagens filer skrivs alltid om på samma plats, så det finns aldrig mer än tre aktuella loggfiler.
 - **Felloggen visar bara sådant som inte är åtgärdat:** när en visningskontroll, oläståterställning, flytt, svep eller automatisk omstart lyckas tas just den feltypen bort automatiskt. Historiska fel från äldre versioner rensas vid en frisk start. Den manuella knappen **Rensa åtgärdade fel** finns kvar för resten.
 - **Säker skrivning:** ett misslyckat filanrop försöker igen efter högst en minut i stället för att starta en oändlig skrivloop. Felloggen skrivs även när de andra filerna inte kunde sparas.
-- **Endast en branch:** standardbranchen och arbetsbranchen är samma `arena/4044d6f0-lasfilter`. `main` används inte; äldre historik bevaras vid behov som arkivtagg.
+- **En arbetsbranch:** allt arbete, alla releaser och alla uppdateringar går från `arena/4044d6f0-lasfilter`. `main` används inte. GitHub-rollen i den här sessionen saknade behörighet att byta standardbranch, så `main` ligger kvar som en orörd baslinje; dess historik är bevarad som arkivtaggen `archive/main-91d6ab2`.
 
 Verifierat med **625 automatiska tester**, **577 DOM-kontroller** och **822 Chromium-layoutkontroller** (320–2 560 px, ljust/mörkt, fem vyer).
 

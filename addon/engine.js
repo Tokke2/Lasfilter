@@ -127,6 +127,7 @@ class Engine {
  displayOk(){
   if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)');
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
+  try{this.hooks.displayOk?.();}catch{}
  }
  displayState(){return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0};}
  retryDisplay(){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.change();}

@@ -555,6 +555,7 @@ function errorLogText(rows,info={}){
  const lines=['SORTBRO – SAMLAD FELLOGG','Skapad: '+new Date().toISOString(),
   'Version (aktuell session): '+(info.version||'okand'),'Thunderbird: '+(info.tbVersion||'okand'),'Installation: '+(info.installType||'okand'),
   'Omfattning: SortBros registrerade fel, inte Thunderbird eller andra programs loggar.',
+  'Urval: endast fel som inte har åtgärdats automatiskt. Åtgärdade fel rensas när åtgärden lyckas.',
   'Historik: högst 5000 fel från de senaste '+LIMITS.logDays+' dagarna. Senaste felet först.',
   'Antal felposter: '+errors.length,...[...counts].map(([key,n])=>key+': '+n),'',
   'Tid (UTC)\tHändelse\tAntal\tDetalj / felkod'];

@@ -528,9 +528,9 @@ const I18N={
   sweepMinutesLabel:'Hur ofta alla regler körs (minuter, steg om 15 – 60 = en gång i timmen)',
   newInboxDirectLabel:'Flytta nya matchande mejl direkt när de kommer till Inkorgen',
   verboseLabel:'Visa detaljerad felsökning i Aktivitet',
-  fileLogLabel:'Skriv teknisk logg automatiskt till Hämtade filer/Lasfilter/logs/lasfilter-logg.txt',
-  storageNote:'Automatiska filer och vanliga exporter hamnar i undermappar till appmappen Hämtade filer/Lasfilter/: logs (loggfilen), Regelbackuper (säkerhetskopiorna), Regler (dina exporter) och Filterfiler (msgFilterRules.dat). Inget hamnar löst i Hämtade filer. Med Spara logg som… under Aktivitet väljer du själv mapp för en manuell kopia.',
-  fileLogNote:'Skriver även sortbro-fellogg.txt i samma mapp: en samlad fellogg med de senaste 7 dagarnas fel (högst 5 000). Ingen mejltext sparas. Du kan också spara felloggen under Aktivitet.',
+  fileLogLabel:'Skriv tre loggfiler automatiskt till Hämtade filer/Lasfilter/logs/',
+  storageNote:'Automatiska filer och vanliga exporter hamnar i undermappar till appmappen Hämtade filer/Lasfilter/: logs (dagens tre loggfiler och arkiv), Regelbackuper (säkerhetskopiorna), Regler (dina exporter) och Filterfiler (msgFilterRules.dat). Inget hamnar löst i Hämtade filer. Med Spara logg som… under Aktivitet väljer du själv mapp för en manuell kopia.',
+  fileLogNote:'Dagens logg är tre filer: lasfilter-logg.txt (teknisk), sortbro-aktivitet.txt (läsbar) och sortbro-fellogg.txt (endast ej åtgärdade fel). Gårdagens filer flyttas till logs/arkiv/ÅÅÅÅ-MM-DD/ och raderas efter 7 dagar. Ingen mejltext sparas.',
   autoBackupLabel:'Backa upp reglerna automatiskt en gång per vecka till Hämtade filer/Lasfilter/Regelbackuper/',
   cacheTitle:'Cache',
   cacheSub:'SortBro minns varje mapps meddelandetal så att ett svep kan hoppa över mappar som inte ändrats. Det gör svepen snabba. Cachen töms automatiskt en gång i dygnet, så att den aldrig kan visa en gammal bild av inkorgen.',
@@ -724,7 +724,7 @@ const I18N={
   toastOpenWindowOff:'Olästa flyttade mejl stannar i målmappen utan popup-fönster.',
   toastVerboseOn:'Detaljlogg på: händelser syns under Aktivitet och i exporten.',
   toastVerboseOff:'Detaljlogg av.',
-  toastFileLogOn:'Loggfil på: Hämtade filer/Lasfilter/logs/lasfilter-logg.txt uppdateras automatiskt.',
+  toastFileLogOn:'Loggning på: dagens tre filer i Hämtade filer/Lasfilter/logs/ uppdateras automatiskt.',
   toastFileLogOff:'Automatisk loggfil av.',
   toastSweepIntervalPrefix:'Kontosvep körs var ',
   toastSweepIntervalSuffix:':e minut.',
@@ -1435,9 +1435,9 @@ const I18N={
   sweepMinutesLabel:'How often all rules run (minutes, steps of 15 – 60 = once an hour)',
   newInboxDirectLabel:'Move new matching emails immediately when they arrive in Inbox',
   verboseLabel:'Show detailed diagnostics in Activity Log',
-  fileLogLabel:'Automatically write technical log to Downloads/Lasfilter/logs/lasfilter-logg.txt',
-  storageNote:'Automatic files and regular exports land in subfolders of the app folder Downloads/Lasfilter/: logs (the log file), Regelbackuper (the backups), Regler (your exports) and Filterfiler (msgFilterRules.dat). Nothing is left loose in Downloads. Save log as… under Activity lets you choose a folder for a manual copy.',
-  fileLogNote:'Also writes sortbro-fellogg.txt in the same folder: a combined error log for the last 7 days (up to 5,000 entries). No message bodies are stored. You can also save it under Activity.',
+  fileLogLabel:'Automatically write three log files to Downloads/Lasfilter/logs/',
+  storageNote:'Automatic files and regular exports land in subfolders of the app folder Downloads/Lasfilter/: logs (today\'s three log files and the archive), Regelbackuper (the backups), Regler (your exports) and Filterfiler (msgFilterRules.dat). Nothing is left loose in Downloads. Save log as… under Activity lets you choose a folder for a manual copy.',
+  fileLogNote:'Today\'s log is three files: lasfilter-logg.txt (technical), sortbro-aktivitet.txt (readable activity) and sortbro-fellogg.txt (unresolved errors only). Yesterday\'s files move to logs/arkiv/YYYY-MM-DD/ and are deleted after 7 days. No message bodies are stored.',
   autoBackupLabel:'Back up the rules automatically once a week to Downloads/Lasfilter/Regelbackuper/',
   cacheTitle:'Cache',
   cacheSub:'SortBro remembers each folder\'s message counts so a sweep can skip folders that have not changed. That keeps sweeps fast. The cache is cleared automatically once a day, so it can never show a stale picture of your inbox.',
@@ -1631,7 +1631,7 @@ const I18N={
   toastOpenWindowOff:'Moved unread emails stay in target folder without a popup window.',
   toastVerboseOn:'Detailed logging enabled: diagnostics appear in Activity Log and exports.',
   toastVerboseOff:'Detailed logging disabled.',
-  toastFileLogOn:'File log enabled: Downloads/Lasfilter/logs/lasfilter-logg.txt updates automatically.',
+  toastFileLogOn:'Logging enabled: today\'s three files in Downloads/Lasfilter/logs/ update automatically.',
   toastFileLogOff:'Automatic file log disabled.',
   toastSweepIntervalPrefix:'Account scan runs every ',
   toastSweepIntervalSuffix:' minutes.',
@@ -1858,7 +1858,7 @@ function repaint(){painted.clear();logShown.length=0;}
 /* Sökvägarna kommer från bakgrunden i statusen (state.paths), så att gränssnittet och
    filskrivningen aldrig kan visa olika saker. Reservvärdet gäller bara innan statusen
    hunnit in. Allt SortBro skapar ligger i undermappar till appmappen i Hämtade filer. */
-const FALLBACK_PATHS={root:'Lasfilter/',logs:'Lasfilter/logs/',backups:'Lasfilter/Regelbackuper/',rules:'Lasfilter/Regler/',filters:'Lasfilter/Filterfiler/'};
+const FALLBACK_PATHS={root:'Lasfilter/',logs:'Lasfilter/logs/',archive:'Lasfilter/logs/arkiv/',backups:'Lasfilter/Regelbackuper/',rules:'Lasfilter/Regler/',filters:'Lasfilter/Filterfiler/'};
 const paths=()=>(state&&state.paths)||FALLBACK_PATHS;
 
 function updateReadPolicy(){

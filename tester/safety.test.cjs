@@ -123,6 +123,7 @@ test('loggfilens huvud namnger installationen – spåret om tillägget är bort
  api.downloads.download=async arg=>{if(arg.filename.endsWith('/lasfilter-logg.txt'))captured=pending;return 1;};
  api.management={getSelf:async()=>({version:'1.0.0',installType:'development',mayDisable:true})};
  const {app}=await loadBackground(api);
+ await app.ready;
  await app.writeTextLog();
  const text=((captured&&captured.parts)||[]).join('');
  assert.match(text,/Installation: development/,'huvudet säger hur tillägget installerades');

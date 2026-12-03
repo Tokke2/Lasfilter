@@ -6,6 +6,16 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.42
+
+- **Dagens logg är exakt tre filer:** `lasfilter-logg.txt` (teknisk), `sortbro-aktivitet.txt` (läsbar aktivitet) och `sortbro-fellogg.txt` (samlad fellogg). Alla tre ligger i `Hämtade filer/Lasfilter/logs/`.
+- **Gårdagens logg arkiveras:** de tre filerna flyttas till `Lasfilter/logs/arkiv/ÅÅÅÅ-MM-DD/` och raderas automatiskt efter **7 dagar**. Dagens filer skrivs alltid om på samma plats, så det finns aldrig mer än tre aktuella loggfiler.
+- **Felloggen visar bara sådant som inte är åtgärdat:** när en visningskontroll, oläståterställning, flytt, svep eller automatisk omstart lyckas tas just den feltypen bort automatiskt. Historiska fel från äldre versioner rensas vid en frisk start. Den manuella knappen **Rensa åtgärdade fel** finns kvar för resten.
+- **Säker skrivning:** ett misslyckat filanrop försöker igen efter högst en minut i stället för att starta en oändlig skrivloop. Felloggen skrivs även när de andra filerna inte kunde sparas.
+- **Endast en branch:** standardbranchen och arbetsbranchen är samma `arena/4044d6f0-lasfilter`. `main` används inte; äldre historik bevaras vid behov som arkivtagg.
+
+Verifierat med **625 automatiska tester**, **577 DOM-kontroller** och **822 Chromium-layoutkontroller** (320–2 560 px, ljust/mörkt, fem vyer).
+
 ## Nyheter i 1.0.41
 
 - **Visningsfrågan kan inte längre stoppa SortBro:** när Thunderbird inte svarar på `getDisplayedMessages` provas även `getDisplayedMessage` för samma flik. Svarar ingen av dem väntar SortBro i stället för att sätta en spärr. Inga mejl flyttas medan svaret är okänt, men bevakningen fortsätter och nästa försök görs automatiskt.
@@ -384,7 +394,7 @@ SortBro skriver aldrig något löst i Hämtade filer och aldrig utanför appmapp
 
 | Mapp | Innehåll | Skapas av |
 | --- | --- | --- |
-| `Hämtade filer/Lasfilter/logs/` | `lasfilter-logg.txt` – den tekniska loggen, `sortbro-fellogg.txt` – den samlade felloggen, och `sortbro-tekniklogg-ÅÅÅÅ-MM-DD.json` när du trycker *Exportera logg* | loggrutan under Inställningar → Loggar & automatiska säkerhetskopior, och *Exportera logg* under Aktivitet |
+| `Hämtade filer/Lasfilter/logs/` | Dagens tre filer: `lasfilter-logg.txt` (teknisk), `sortbro-aktivitet.txt` (läsbar) och `sortbro-fellogg.txt` (endast ej åtgärdade fel). Gårdagens filer ligger i `arkiv/ÅÅÅÅ-MM-DD/` i sju dagar. `sortbro-tekniklogg-ÅÅÅÅ-MM-DD.json` skapas när du trycker *Exportera logg*. | loggrutan under Inställningar → Loggar & automatiska säkerhetskopior, och *Exportera logg* under Aktivitet |
 | `Hämtade filer/Lasfilter/Regelbackuper/` | `sortbro-regler-backup.json` + en daterad veckokopia | automatisk säkerhetskopia en gång per vecka, eller *⇩ Backa upp reglerna nu* |
 | `Hämtade filer/Lasfilter/Regler/` | `sortbro-regler-ÅÅÅÅ-MM-DD.json` (alla regler) och `sortbro-regel-<namn>.json` (en regel) | *Exportera* i Regler |
 | `Hämtade filer/Lasfilter/Filterfiler/` | `msgFilterRules.dat` – filterfilen du själv kopierar in i profilen | *Skriv ut dina regler som filterfil* i Regler |
@@ -395,13 +405,14 @@ Exporterna sparar **utan att fråga** var filen ska ligga: de går till mappen o
 
 ## En enda fellogg för snabb felsökning
 
-Börja i **`Hämtade filer/Lasfilter/logs/sortbro-fellogg.txt`**. Filen samlar SortBros registrerade fel från sorteringsmotorn, svep och diagnos, säkerhetskopiering, filloggning och gränssnittet. Vanliga lyckade flyttar och annan normal aktivitet är bortfiltrerade. Äldre fel som skrevs som detaljrader tas också med när de känns igen.
+Börja i **`Hämtade filer/Lasfilter/logs/sortbro-fellogg.txt`**. Filen samlar SortBros registrerade fel från sorteringsmotorn, svep och diagnos, säkerhetskopiering, filloggning och gränssnittet. Vanliga lyckade flyttar och annan normal aktivitet är bortfiltrerade. **Endast fel som inte har åtgärdats automatiskt ligger kvar.** När en visningskontroll, oläståterställning, flytt, svep eller automatisk omstart lyckas tas just den feltypen bort; äldre historiska visnings- och återställningsfel rensas vid en frisk start. Den manuella rensningen finns kvar för fel som inte har en automatisk motpart.
 
 - **Senaste felet först**, med UTC-tid, händelse, antal och tillgänglig detalj/felkod. Huvudet anger SortBro-version, Thunderbird-version och installationstyp för **aktuell session**, inte versionen vid varje historiskt fel.
 - **Högst 5 000 felposter från de senaste 7 dagarna**, sparade separat i tillägget och återlästa vid omstart. En livlig vanlig logg tränger därför inte undan felhistoriken. Äldre internlogg migreras första gången; redan bortgallrade händelser kan inte återskapas.
-- **Automatiskt** tillsammans med den tekniska filloggen, via den befintliga rutan under **Inställningar → Loggar & automatiska säkerhetskopior**. Stänger du av rutan skrivs ingen av filerna automatiskt. En oförändrad fellogg skrivs inte om efter varje lyckad flytt.
+- **Dagens tre filer** skrivs automatiskt tillsammans: teknisk logg, läsbar aktivitetslogg och fellogg. Stänger du av rutan under **Inställningar → Loggar & automatiska säkerhetskopior** skrivs ingen av dem. En oförändrad fellogg skrivs inte om efter varje lyckad flytt.
+- **Arkiv i sju dagar:** vid dygnsbytet flyttas gårdagens tre filer till `logs/arkiv/ÅÅÅÅ-MM-DD/`. Äldre arkivmappar raderas automatiskt. Dagens filer ligger alltid kvar direkt i `logs/`.
 - **Manuellt:** välj **Aktivitet → Spara samlad fellogg**. Det fungerar även när automatisk filloggning är av. Samma filnamn används, så du slipper många lösa rapporter.
-- Misslyckas ett filanrop sparas en felkod internt, utan att det startar en oändlig skrivloop. Nästa vanliga logghändelse ger ett nytt försök. Om disken inte går att skriva till kan förstås inte heller felloggen sparas där.
+- Misslyckas ett filanrop sparas en felkod internt, utan att det startar en oändlig skrivloop. Nästa försök görs efter högst en minut. Om disken inte går att skriva till kan förstås inte heller felloggen sparas där.
 
 **Avgränsning:** detta är SortBros egen felrapport, inte en läsare för befintliga filer på disken. Den läser inte Thunderbirds interna fellogg, andra tilläggs loggar, Windows-loggar eller uppdateringsskriptets utdata. Inga nya behörigheter behövs. Nya rapporter om oväntade skriptfel innehåller endast en fast felkod, aldrig rå exception-text, stackspår eller mejltext. En tom rapport betyder *inga registrerade fel i den sparade historiken*, inte att varje del av Thunderbird har kontrollerats.
 

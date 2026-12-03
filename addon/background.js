@@ -1,6 +1,6 @@
 'use strict';
 const C=LasCore,B=browser;
-const App={engine:null,logs:[],errorLogs:[],backups:[],prefs:{theme:'system',fontSize:14,density:'comfortable',lineSpacing:'normal',introCollapsed:false,lastRule:'',lastTarget:'',lang:'sv',season:'auto'},writeChain:Promise.resolve(),editChain:Promise.resolve(),mailTab:null,uiTab:null,timer:null,sweepTimer:null,kickTimer:null,logTimer:null,fileLogTimer:null,changeTimer:null,keepUnread:new Map(),prefill:null,prefillSerial:0,lastAutoSweep:null,lastTickAt:0,startedAt:0,startSweepDone:false,
+const App={engine:null,logs:[],errorLogs:[],backups:[],prefs:{theme:'system',fontSize:14,density:'comfortable',lineSpacing:'normal',introCollapsed:false,lastRule:'',lastTarget:'',lang:'sv',season:'auto'},writeChain:Promise.resolve(),editChain:Promise.resolve(),mailTab:null,uiTab:null,timer:null,sweepTimer:null,kickTimer:null,logTimer:null,fileLogTimer:null,fileLogFailAt:0,lastPruneDay:'',changeTimer:null,keepUnread:new Map(),prefill:null,prefillSerial:0,lastAutoSweep:null,lastTickAt:0,startedAt:0,startSweepDone:false,
  /* "Lär av din flytt": domäner du själv flyttat till en mapp. Bara domän, mapp
     och antal sparas – aldrig ämne, namn eller mejltext. */
  learned:{off:false,entries:[],snooze:{}}};
@@ -11,6 +11,7 @@ const App={engine:null,logs:[],errorLogs:[],backups:[],prefs:{theme:'system',fon
 App.paths={
  root:'Lasfilter/',
  logs:'Lasfilter/logs/',
+ archive:'Lasfilter/logs/arkiv/',
  backups:'Lasfilter/Regelbackuper/',
  rules:'Lasfilter/Regler/',
  filters:'Lasfilter/Filterfiler/'
@@ -73,36 +74,133 @@ App.installLogNote=()=>{
 };
 App.startDetail=()=>'thunderbird '+(App.tbVersion||'okand')+' sortbro '+String(B.runtime.getManifest()?.version||'okand')+
  ' installation '+(App.selfInfo.installType||'okand');
-App.errorLogText=()=>C.errorLogText(App.errorLogs,{version:B.runtime.getManifest().version,tbVersion:App.tbVersion,installType:App.selfInfo.installType});
-App.technicalLogText=()=>{
- const lines=['LÄSFILTER TEKNISK LOGG','Skapad: '+new Date().toISOString(),'Version: '+B.runtime.getManifest().version,'Thunderbird: '+(App.tbVersion||'okand'),'Installation: '+(App.selfInfo.installType||'okand'),'Sekretess: ingen mejltext sparas. Detaljrader kan innehålla regelnamn och domäner.',''];
- for(const x of C.cleanLogs(App.logs))lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
+App.errorLogText=rows=>C.errorLogText(rows??App.errorLogs,{version:B.runtime.getManifest().version,tbVersion:App.tbVersion,installType:App.selfInfo.installType});
+App.logDayOf=(ts=Date.now())=>{const d=new Date(Number.isFinite(ts)?ts:Date.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+App.logRowsForDay=(rows,day)=>C.cleanLogs(rows).filter(x=>App.logDayOf(Date.parse(x.time))===day);
+App.logText=(rows,title,onlyVisible=false)=>{
+ const lines=[title,'Skapad: '+new Date().toISOString(),'Version: '+B.runtime.getManifest().version,'Thunderbird: '+(App.tbVersion||'okand'),'Installation: '+(App.selfInfo.installType||'okand'),'Sekretess: ingen mejltext sparas. Detaljrader kan innehålla regelnamn och domäner.',''];
+ const visible=new Set(['start','settings_saved','rules_saved','restored','queued','simulated','moved','skipped','backup_restored','catchup','brake']);
+ for(const x of C.cleanLogs(rows)){
+  if(onlyVisible&&!visible.has(x.event))continue;
+  lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
+ }
  return lines.join('\r\n')+'\r\n';
+};
+App.technicalLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – TEKNISK APPLOGG');
+App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
+/* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
+   åtgärd lyckas tar resolveErrorKind bort just den sortens post automatiskt. */
+App.resolveErrorKind=kind=>{
+ const key=String(kind||'');if(!key)return false;
+ const re=new RegExp(key);
+ const before=App.errorLogs.length;
+ App.errorLogs=C.cleanErrorLogs(App.errorLogs.filter(x=>!re.test(x.data?.detail||'')));
+ if(App.errorLogs.length===before)return false;
+ App.lastErrorFile='';
+ App.write(()=>B.storage.local.set({errorLogs:App.errorLogs})).catch(()=>{});
+ App.changed();
+ return true;
+};
+App.clearResolvedOnStart=()=>{
+ /* Historiska fel som hör till den gamla visnings- eller oläståterställningen
+    är inte aktiva om motorn startar utan spärr. Nya fel av samma slag skapas
+    bara om problemet faktiskt återkommer. */
+ const e=App.engine;
+ if(!e||e.fault||(typeof e.blocked==='function'&&e.blocked()))return false;
+ const before=App.errorLogs.length;
+ App.errorLogs=C.cleanErrorLogs(App.errorLogs.filter(x=>!/display_error|aterstall_olast_misslyckades/.test(x.data?.detail||'')));
+ if(App.errorLogs.length===before)return false;
+ App.lastErrorFile='';
+ App.write(()=>B.storage.local.set({errorLogs:App.errorLogs})).catch(()=>{});
+ return true;
 };
 App.fileWriteChain=Promise.resolve();
 App.writeTextLog=()=>{
  const task=App.fileWriteChain.then(()=>App.writeLogFiles());
  App.fileWriteChain=task.catch(()=>{});return task;
 };
+App.writeOneLogFile=async(filename,text)=>{
+ const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+ try{await B.downloads.download({url,filename,saveAs:false,conflictAction:'overwrite'});}
+ finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+};
 App.writeLogFiles=async()=>{
  if(!App.engine?.config.fileLog)return;
- const url=URL.createObjectURL(new Blob([App.technicalLogText()],{type:'text/plain;charset=utf-8'}));
- try{await B.downloads.download({url,filename:App.paths.logs+'lasfilter-logg.txt',saveAs:false,conflictAction:'overwrite'});}
- catch{App.log('error',0,'teknisk_logg_skrivfel',false);}
- finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
- /* Ett misslyckat filanrop får inte skapa en oändlig logg-/skrivloop.
-    Nästa vanliga händelse försöker igen. Fel finns kvar i internhistoriken. */
+ if(Date.now()<App.fileLogFailAt)return;
+ /* Dagens tre filer: teknisk applogg, läsbar aktivitetslogg och en samlad
+    fellogg. Felloggen innehåller bara fel som inte är automatiskt åtgärdade. */
+ const jobs=[
+  [App.paths.logs+'lasfilter-logg.txt',App.technicalLogText()],
+  [App.paths.logs+'sortbro-aktivitet.txt',App.activityLogText()],
+ ];
+ let failed=false;
+ for(const [filename,text] of jobs){
+  try{await App.writeOneLogFile(filename,text);}
+  catch{failed=true;break;}
+ }
+ if(failed){
+  /* Ett misslyckat filanrop får inte skapa en oändlig logg-/skrivloop. Vi
+     försöker igen om en minut, eller vid nästa lyckade skrivning. */
+  App.fileLogFailAt=Date.now()+60000;
+  App.log('error',0,'teknisk_logg_skrivfel',false);
+ } else App.fileLogFailAt=0;
+ /* Felloggen skrivs även efter ett delvis misslyckat varv: den är den enda
+    filen som kan berätta varför de andra inte kom fram. */
  App.errorLogs=C.cleanErrorLogs(App.errorLogs);
  const signature=JSON.stringify([App.errorLogs,B.runtime.getManifest().version,App.tbVersion]);
  if(signature===App.lastErrorFile)return;
- const errorUrl=URL.createObjectURL(new Blob([App.errorLogText()],{type:'text/plain;charset=utf-8'}));
  try{
-  await B.downloads.download({url:errorUrl,filename:App.paths.logs+'sortbro-fellogg.txt',saveAs:false,conflictAction:'overwrite'});
+  await App.writeOneLogFile(App.paths.logs+'sortbro-fellogg.txt',App.errorLogText());
   App.lastErrorFile=signature;
  }catch{App.log('error',0,'samlad_fellogg_skrivfel',false);}
- finally{setTimeout(()=>URL.revokeObjectURL(errorUrl),60000);}
 };
 App.scheduleTextLog=()=>{if(App.fileLogTimer)return;App.fileLogTimer=setTimeout(()=>{App.fileLogTimer=null;App.writeTextLog().catch(()=>{});},1200);};
+/* Dagligt arkiv: i stället för att en enda fil växer i det oändliga flyttas
+   gårdagens tre filer till Lasfilter/logs/arkiv/ÅÅÅÅ-MM-DD/ och raderas efter
+   sju dagar. Dagens tre filer ligger kvar direkt i Lasfilter/logs/. */
+App.lastArchivedDay='';
+App.archiveWritesFor=(day)=>{
+ const rows=App.logRowsForDay(App.logs,day);
+ const errorRows=App.logRowsForDay(App.errorLogs,day);
+ return [
+  [App.paths.archive+day+'/lasfilter-logg.txt',App.technicalLogText(rows)],
+  [App.paths.archive+day+'/sortbro-aktivitet.txt',App.activityLogText(rows)],
+  [App.paths.archive+day+'/sortbro-fellogg.txt',App.errorLogText(errorRows)],
+ ];
+};
+App.writeArchive=async(day)=>{
+ for(const [filename,text] of App.archiveWritesFor(day))await App.writeOneLogFile(filename,text);
+};
+App.archiveFilePattern=/Lasfilter\/logs\/arkiv\/\d{4}-\d{2}-\d{2}\//;
+App.pruneLogArchives=async(today=App.logDayOf())=>{
+ if(typeof B.downloads.search!=='function')return;
+ const cutoff=App.logDayOf(Date.parse(today+'T12:00:00')-7*86400000);
+ let entries=[];
+ try{entries=await B.downloads.search({filenameRegex:App.archiveFilePattern.source});}
+ catch{return;}
+ for(const entry of Array.isArray(entries)?entries:[]){
+  const name=String(entry?.filename||'').replace(/\\/g,'/');
+  if(!App.archiveFilePattern.test(name))continue;
+  const m=name.match(/arkiv\/(\d{4}-\d{2}-\d{2})\//);
+  if(!m||m[1]>=cutoff)continue;
+  try{await B.downloads.removeFile(entry.id);}catch{}
+  try{await B.downloads.erase({id:entry.id});}catch{}
+ }
+};
+App.maybeArchiveLogs=async(now=Date.now())=>{
+ if(!App.engine?.config.fileLog)return false;
+ const today=App.logDayOf(now),yesterday=App.logDayOf(now-86400000);
+ if(App.lastArchivedDay===yesterday)return false;
+ const hasRows=App.logRowsForDay(App.logs,yesterday).length||App.logRowsForDay(App.errorLogs,yesterday).length;
+ if(!hasRows){App.lastArchivedDay=yesterday;await App.pruneLogArchives(today);return false;}
+ try{
+  await App.writeArchive(yesterday);
+  App.lastArchivedDay=yesterday;
+  await App.write(()=>B.storage.local.set({lastArchivedDay:yesterday})).catch(()=>{});
+  await App.pruneLogArchives(today);
+  return true;
+ }catch{App.log('error',0,'loggarkiv_skrivfel',false);return false;}
+};
 /* Automatisk säkerhetskopia av reglerna. Den skrivs till Hämtade filer, alltså
    utanför profilen: försvinner tillägget en dag ligger reglerna kvar och kan
    importeras tillbaka. Två filer:
@@ -430,6 +528,7 @@ App.autoSweep=async({starting=false}={})=>{
   ({result,code}=await attempt());
  }
  if(result){
+  App.resolveErrorKind('sweep_error');
   if(result.skipped==='stopped'&&App.reportedStop!==App.engine?.fault){
    App.reportedStop=App.engine?.fault;
    App.log('debug',0,'automatiskt svep hoppades över: motorn är stoppad ('+(App.engine?.fault||'-')+') – rensa spärren under Avancerat');
@@ -477,8 +576,10 @@ App.maybeAutoRestart=async(now=Date.now())=>{
  if(!due||now<due||App.autoRestarting||!e.canAutoRestart?.())return false;
  App.autoRestarting=true;
  try{
+  const oldFault=e.fault;
   const ok=await App.mutate(()=>e.autoRestart());
   if(!ok)return false;
+  App.resolveErrorKind(oldFault);
   App.faultSeen.clear();App.reportedStop=null;App.changed();
   /* Ta igen det som missades medan motorn stod still. */
   if(e.enabled()&&e.config.rules.some(r=>r.enabled))App.autoSweep().catch(()=>{});
@@ -508,6 +609,9 @@ App.pulse=()=>{
   /* En gammal inkorgsbild är bara cache. Efter två TTL:er släpps den, så en
      stor Inkorgen inte ligger kvar i minnet när ingen frågar efter den. */
   if(App.scanCache?.data&&now-App.scanCache.at>App.scanTtl*2)App.invalidateScan();
+  App.maybeArchiveLogs(now).catch(()=>{});
+  const today=App.logDayOf(now);
+  if(App.lastPruneDay!==today){App.lastPruneDay=today;App.pruneLogArchives(today).catch(()=>{});}
   /* En kontroll per dygn, strax efter midnatt. Om Thunderbird stått stilla
      eller datorn sovit tar första pulsen efter vaknandet hand om kontrollen. */
   App.maybeDailyUpdateCheck(now).catch(()=>{});
@@ -959,7 +1063,7 @@ App.unreadRestorer=(firstId,targetFolderId,headerMessageId,date)=>{
     setTimeout(()=>App.keepUnread.delete(currentId),30000);
    }
   }
-  try{await B.messages.update(currentId,{read:false});return true;}
+  try{await B.messages.update(currentId,{read:false});App.resolveErrorKind('aterstall_olast');return true;}
   catch{if(!reported){reported=true;App.log('debug',0,'olast_aterstallning: kunde inte markera som olast - flytten ar klar');}return false;}
  };
 };
@@ -1325,10 +1429,11 @@ App.open=async tab=>{
  const created=await B.tabs.create({url:B.runtime.getURL('ui.html')});App.uiTab=created.id;
 };
 App.ready=(async()=>{
- const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil']);
+ const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay']);
  /* Vilken vecka som senast fick en daterad kopia – avgör om nästa körning ska skriva en. */
  if(typeof data.backupWeek==='string'&&/^\d{4}-W\d{2}$/.test(data.backupWeek))App.lastBackupWeek=data.backupWeek;
  if(typeof data.cacheDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.cacheDay))App.lastCacheDay=data.cacheDay;
+ if(typeof data.lastArchivedDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.lastArchivedDay))App.lastArchivedDay=data.lastArchivedDay;
  let cfg=C.defaults(),fault='';
  try{App.readerPauseUntil=C.readerPauseState(data.readerPauseUntil===undefined?0:data.readerPauseUntil,Date.now()).until;App.readerPauseWasActive=App.readerPauseState().paused;}catch{App.readerPauseUntil=-1;fault='invalid_storage';}
  try{if(data.config!==undefined)cfg=C.config(data.config);}catch{fault='invalid_storage';}
@@ -1353,7 +1458,7 @@ App.ready=(async()=>{
  if(['sv','en'].includes(p.lang))App.prefs.lang=p.lang;
  if(['auto',...SEASONS].includes(p.season))App.prefs.season=p.season;
  App.applySeasonIcon();
- App.engine=new LasEngine(B,cfg,{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);},
+ App.engine=new LasEngine(B,cfg,{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);},displayOk:()=>App.resolveErrorKind('display_error'),
   notify:App.openUnread,beforeMove:App.beforeMove,windowOpen:App.windowOpen,ruleDone:App.recordSweep});
  try{App.engine.restoreHealth?.(data.health);}catch{fault='invalid_storage';}
  App.engine.trialRestore?.(data.trial);
@@ -1367,6 +1472,10 @@ App.ready=(async()=>{
  const savedSweep=Number(data.sweepAt);
  if(Number.isFinite(savedSweep)&&savedSweep>0){App.lastAutoSweep=savedSweep;if(!App.engine.lastSweep)App.engine.lastSweep=savedSweep;}
  App.log('start');
+ /* Historiska fel som hör till en redan rättad version ska inte ligga kvar i
+    felloggen och se ut som om de fortfarande pågår. */
+ App.clearResolvedOnStart();
+ App.maybeArchiveLogs().catch(()=>{});
  /* Är installationen tillfällig står det i klartext i loggfilen, så att nästa gång
     tillägget är borta går det att se varför i stället för att gissa. */
  if(App.installLogNote())App.log('debug',0,App.installLogNote());
@@ -1516,6 +1625,7 @@ B.messages.onMoved.addListener((old,moved)=>App.ready.then(async()=>{
  /* Fånga först om flytten var vår egen – efter bekräftelsen är jobbet borta ur kön. */
  const ours=(old?.messages||[]).some(m=>App.engine.inflight.has(m.id)||App.engine.pending.has(m.id));
  const done=await App.engine.onMoved(old,moved);
+ if(ours)App.resolveErrorKind('move_error');
  await App.learnMove(old,moved,{ours});
  return done;
 }).catch(()=>App.fail('internal_error')));

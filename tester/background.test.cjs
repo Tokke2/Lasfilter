@@ -202,7 +202,7 @@ test('allt som skrivs hamnar i en undermapp till appmappen – inget löst i Hä
   assert.match(file,/^Lasfilter\/[^/]+\/.+/,'och i en undermapp till den, inte löst i appmappen: '+file);
  }
  /* deepEqual går inte över vm-gränsen: jämför JSON i stället. */
- assert.equal(JSON.stringify(app.paths),JSON.stringify({root:'Lasfilter/',logs:'Lasfilter/logs/',backups:'Lasfilter/Regelbackuper/',rules:'Lasfilter/Regler/',filters:'Lasfilter/Filterfiler/'}),'mappordningen är den utlovade');
+ assert.equal(JSON.stringify(app.paths),JSON.stringify({root:'Lasfilter/',logs:'Lasfilter/logs/',archive:'Lasfilter/logs/arkiv/',backups:'Lasfilter/Regelbackuper/',rules:'Lasfilter/Regler/',filters:'Lasfilter/Filterfiler/'}),'mappordningen är den utlovade');
  const snap=app.snapshot();
  assert.equal(snap.paths.logs,'Lasfilter/logs/','gränssnittet får samma sökvägar som filskrivningen använder');
  assert.equal(app.backupFolder,app.paths.backups,'kopian använder sökvägen från samma källa');
@@ -730,9 +730,9 @@ test('startraden och loggfilen bär både tilläggets och Thunderbirds version',
  const api=stubApi();
  api.runtime.getBrowserInfo=async()=>({name:'Thunderbird',version:'140.4.2'});
  const downloaded=[];
- api.downloads.download=async arg=>{downloaded.push(arg);return 1;};
- let logText='';
- api.__captureBlob=blob=>{logText=String(blob?.parts?.[0]||'');return 'blob:x';};
+ let logText='',technicalText='',capture='';
+ api.__captureBlob=blob=>{capture=String(blob?.parts?.[0]||'');return 'blob:x';};
+ api.downloads.download=async arg=>{downloaded.push(arg);if(arg.filename.endsWith('/lasfilter-logg.txt'))technicalText=capture;if(arg.filename.endsWith('/sortbro-aktivitet.txt'))logText=capture;return 1;};
  const {app,tick}=await loadBackground(api);
  fakeEngineWithRules(app,{config:{schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,rules:[]}});
  assert.equal(await app.readTbVersion(),'140.4.2','Thunderbirds version läses in');
@@ -747,8 +747,9 @@ test('startraden och loggfilen bär både tilläggets och Thunderbirds version',
  await tick.settle(Promise.resolve(),20);
  const logs=[...new Set(downloaded.map(d=>d.filename))].filter(f=>/lasfilter-logg\.txt$/.test(f));
  assert.deepEqual(logs,['Lasfilter/logs/lasfilter-logg.txt'],'loggfilen skrivs till logs-mappen, inte löst i appmappen');
- assert.match(logText,/Thunderbird: 140\.4\.2/,'loggfilens huvud visar Thunderbirds version');
- assert.match(logText,/sortbro /,'och startraden med båda versionerna finns i filen');
+ assert.match(technicalText,/Thunderbird: 140\.4\.2/,'loggfilens huvud visar Thunderbirds version');
+ assert.match(technicalText,/sortbro /,'och startraden med båda versionerna finns i filen');
+ assert.match(logText,/SORTBRO – AKTIVITETSLOGG/,'den läsbara aktivitetsloggen skrivs också');
 });
 
 test('utan svar om Thunderbirds version skrivs raden ändå, utan att ljuga',async()=>{
@@ -1761,8 +1762,47 @@ test('automatiska textloggen och manuell textkopia använder samma formattering'
  await app.handle({type:'exportTextLog'});await app.writeTextLog();assert.equal(calls,2);
  const technical=downloads.find(x=>x.filename==='Lasfilter/logs/lasfilter-logg.txt');assert(technical);assert.equal(technical.saveAs,false);assert.equal(technical.conflictAction,'overwrite');
  assert(downloads.some(x=>x.filename==='Lasfilter/logs/sortbro-fellogg.txt'));
+ assert(downloads.some(x=>x.filename==='Lasfilter/logs/sortbro-aktivitet.txt'));
 });
 
+test('dagliga loggen har tre filer och gårdagens arkiveras i sju dagar',async()=>{
+ const {api,files,written,removed}=backupApi();
+ const {app}=await loadBackground(api);fakeEngineWithRules(app,{config:backupConfig([exportRule])});
+ const now=Date.now(),yesterday=app.logDayOf(now-86400000);
+ app.logs=[C.event('debug',0,now-86400000,'forra dygnet'),C.event('debug',0,now,'i dag')];
+ app.errorLogs=[C.event('error',0,now-86400000,'aterstall_olast_misslyckades'),C.event('error',0,now,'incident=x code=move_error')];
+ await app.writeTextLog();
+ assert.deepEqual(written.filter(f=>!f.includes('/arkiv/')).sort(),[
+  'Lasfilter/logs/lasfilter-logg.txt','Lasfilter/logs/sortbro-aktivitet.txt','Lasfilter/logs/sortbro-fellogg.txt',
+ ],'dagens logg är exakt tre filer');
+ app.lastArchivedDay='';
+ api.__searchResult=[{id:7,filename:'Lasfilter/logs/arkiv/2026-01-01/lasfilter-logg.txt'}];
+ await app.maybeArchiveLogs(now);
+ const archived=written.filter(f=>f.includes('/arkiv/'));
+ assert.equal(archived.length,3,'gårdagens tre filer skrivs till arkivet');
+ for(const f of archived)assert.ok(f.startsWith('Lasfilter/logs/arkiv/'+yesterday+'/'),f);
+ assert.match(files['Lasfilter/logs/arkiv/'+yesterday+'/lasfilter-logg.txt'],/forra dygnet/);
+ assert.doesNotMatch(files['Lasfilter/logs/arkiv/'+yesterday+'/lasfilter-logg.txt'],/i dag/,'bara gårdagen arkiveras');
+ assert.deepEqual(removed,[7],'arkiv äldre än sju dagar raderas');
+ assert.equal(app.lastArchivedDay,yesterday);
+});
+test('åtgärdade fel rensas automatiskt ur den samlade felloggen',async()=>{
+ const {app}=await loadBackground();const e=unreadEngine(app);e.fault='';e.displayFailures=0;
+ app.errorLogs=[
+  C.event('error',0,Date.now(),'incident=1 code=display_error scope=x'),
+  C.event('error',0,Date.now(),'aterstall_olast_misslyckades'),
+  C.event('error',0,Date.now(),'incident=2 code=move_error scope=x'),
+ ];
+ assert.equal(app.resolveErrorKind('display_error'),true);
+ assert.equal(app.resolveErrorKind('aterstall_olast'),true);
+ assert.equal(app.resolveErrorKind('display_error'),false,'redan borta');
+ assert.match(app.errorLogText(),/move_error/);
+ assert.doesNotMatch(app.errorLogText(),/display_error|aterstall_olast/);
+ app.errorLogs.push(C.event('error',0,Date.now(),'incident=3 code=display_error scope=x'));
+ app.clearResolvedOnStart();
+ assert.doesNotMatch(app.errorLogText(),/display_error/,'historiska visningsfel tas bort vid en frisk start');
+ assert.match(app.errorLogText(),/move_error/,'andra fel ligger kvar');
+});
 test('kopiering/export av fellogg hämtar felarkivet även utan synliga fel eller fillogg',async()=>{
  const {app,api}=await loadBackground();unreadEngine(app);app.engine.config.fileLog=false;
  app.logs=[C.event('moved',1)];app.errorLogs=[C.event('error',0,Date.now(),'motor_stoppad code=window_error'),C.event('error',0,Date.now(),'motor_stoppad code=move_error')];

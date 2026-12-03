@@ -4,13 +4,13 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 
 ## 1. Branch och git
 
-- **Endast en arbetsbranch:** `arena/4044d6f0-lasfilter`. Allt arbete, alla commits och alla pushar går till den.
-- **Arbeta aldrig mot `main`.** `main` är en läsbar baslinje och GitHub-standard. Den används inte för utveckling, force-push, merge eller release.
-- **Skapa aldrig en ny branch** för ett nytt chatmeddelande. Fortsätt på den aktuella arbetsbranchen.
+- **Endast en arbetsbranch (hård regel):** `arena/4044d6f0-lasfilter`. Den är både arbetsbranch och standardbranch. Allt arbete, alla commits, alla pushar och alla releasekontroller går till den.
+- **Arbeta aldrig mot `main`.** `main` får inte användas för utveckling, force-push, merge eller release. När GitHub tillåter ska standardbranchen peka på arbetsbranchen och `main` raderas; en gammal `main` får högst ligga kvar som en arkivtagg.
+- **Skapa aldrig en ny branch** för ett nytt chatmeddelande eller för att en annan chatt börjar om. Fortsätt på den aktuella branchen.
 - **Merge eller pull request är förbjudet.** Publicera via `tools/ship.sh` och tagg, aldrig via PR.
 - Om chatten börjar om och arbetsträdet ser fel ut: hämta `origin/arena/4044d6f0-lasfilter` och återställ till den senaste släppta commiten. Hitta inte på en ny branch.
-- Andra arbetsbranchar ska tas bort. Deras historik bevaras vid behov som en `archive/...`-tagg, inte som branch.
-- `main` får bara finnas kvar som GitHubs skyddade standardbaslinje. Den räknas inte som en arbetsbranch och får aldrig checkas ut för ändringar.
+- Andra branchar ska tas bort. Deras historik bevaras vid behov som en `archive/...`-tagg, inte som branch.
+- Standardbranchen ska alltid vara den branch som appens uppdatering och chatten arbetar från. Efter varje release kontrolleras att inga andra branchar finns.
 
 ## 2. Release – alltid, vid varje kodändring
 
@@ -35,12 +35,16 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 
 ## 4. Loggar, fel och arkiv
 
-- Teknisk applogg och separat fellogg ska alltid finnas. De får aldrig innehålla mejltext, ämnesrader eller avsändaradresser.
-- Loggar sparas i **7 dagar**. Äldre poster gallras automatiskt. Historiken är ett rullande sju­dagarsarkiv, inte en evig logg.
-- Fel som är åtgärdade ska kunna rensas med en separat, bekräftad åtgärd. Rensningen får aldrig röra regler, kö, flyttjournal eller aktiva spärrar.
-- Så länge en spärr, ett pågående jobb eller en aktiv felorsak finns kvar ska rensningsknappen vara avstängd.
+- **Dagens logg är exakt tre filer** i `Hämtade filer/Lasfilter/logs/`:
+  - `lasfilter-logg.txt` – teknisk applogg,
+  - `sortbro-aktivitet.txt` – läsbar aktivitetslogg,
+  - `sortbro-fellogg.txt` – en samlad fellogg med endast fel som inte är åtgärdade.
+- **Gårdagens tre filer arkiveras** i `Lasfilter/logs/arkiv/ÅÅÅÅ-MM-DD/` och raderas automatiskt efter **7 dagar**. Dagens filer ligger alltid kvar direkt i `logs/`. Loggar sparas i **7 dagar**; historiken är ett rullande sjudagarsarkiv, inte en evig logg.
+- Felloggen ska **automatiskt ta bort fel som är åtgärdade**. En lyckad visningskontroll, oläståterställning, flytt, svep eller automatisk omstart rensar just den feltypen. Den manuella, bekräftade rensningen finns kvar som komplement.
+- Så länge en spärr, ett pågående jobb eller en aktiv felorsak finns kvar ska den manuella rensningsknappen vara avstängd.
 - Feloggsexporten ska vara komplett för den sparade historiken och visa tid, händelse, antal och detalj/felkod.
-- Loggarna skrivs samlat. En stor svepning får inte göra lagringen till en flaskhals.
+- Loggar får aldrig innehålla mejltext, ämnesrader eller avsändaradresser.
+- Loggarna skrivs samlat. Ett misslyckat filanrop får vänta högst en minut innan nästa försök och får aldrig starta en oändlig skrivloop.
 
 ## 5. Prestanda, minne och energi
 

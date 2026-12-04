@@ -37,6 +37,7 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - **Efter lyckad uppdatering ska den tillfälliga säkerhetskopian för den gamla versionen tas bort.** Regler och inställningar ligger kvar i Thunderbirds lagring.
 - Uppdateraren får inte lämna ett terminalfönster. Starta via den tysta VBS-startaren när den finns; Thunderbird startas minimerat.
 - Ett misslyckat uppdateringsförsök ska återställa den gamla filen och lämna en tydlig felrad – aldrig en halv installation.
+- **En uppdatering får aldrig skriva över appens lokalt sparade uppgifter** (regler, inställningar, inlärda förslag, kö, säkerhetskopior). Ingen kod får anropa `storage.local.clear/remove`. Vid versionsbyte sparas en orörd kopia i `updateSnapshots` (högst tre) innan något annat körs. Kan den nya versionen inte läsa reglerna låses lagringen (`storage_protected`): ingen vanlig sparning och ingen automatisk säkerhetskopia, förrän användaren själv importerar eller återställer en kopia. En automatisk säkerhetskopia av tomma regler får aldrig ersätta en fil på disken. Uppdateringsskriptet rör bara XPI-filen och `Lasfilter\Backup`.
 
 ## 4. Loggar, fel och arkiv
 
@@ -70,6 +71,7 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - Klickytor minst 44 px på pekskärm. Fokus ska vara tydligt. `prefers-reduced-motion`, `prefers-contrast` och `forced-colors` ska respekteras.
 - Nya ikoner ska vara lokala SVG-symboler i 24 px-rutnät, aldrig externa filer eller textglyfer.
 - Logotypen ska använda samma vektormärke överallt. `branding/SortBro-logo.svg` är master och får inte ersättas av en rasterbild i gränssnittet.
+- Logotyp och appikoner byggs bara med `tools/build_icons.cjs` från en källa: platta färger, inga filter eller skuggor, kanter på hela pixlar, egen förenklad variant för 16–32 px. `addon/icon.svg` ska vara identisk med mastern. Tryckfiler: `SortBro-logo-horizontal-print.svg` (konturerad text) och `SortBro-logo-2048.png`.
 
 ## 7. Funktioner som bara gäller vissa appar
 
@@ -97,6 +99,8 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - Regler får inte bara ligga i chatten. De ska finnas i repot och följa med i nästa release.
 - Ändra inte tidigare hårda regler tyst. Om en regel ersätts ska den gamla raderas eller markeras som ersatt med datum.
 - Dokumentationen ska vara på svenska, tydlig och utan påståenden som inte är testade.
+- **Lite text på releasesidan och i README.** Releasetexten (`tools/release_notes.py`) är högst fem korta punkter, en installationsrad, en stödrad och XPI-hashen. README är några rader. Detaljer hör hemma i `LAS-MIG.md`.
+- **Inga personuppgifter** i repo, dokumentation eller release – inga namn, privata mejladresser, telefonnummer eller lokala sökvägar. Undantag: donationsuppgifterna (Swish, PayPal, Ko-fi) i appens donationsmeny, `README.md`, `.github/FUNDING.yml` och stödraden i releasetexten. Copyright skrivs `© SortBro`.
 
 ## 10. Test- och kvalitetskrav före klar
 

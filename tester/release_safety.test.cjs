@@ -31,7 +31,10 @@ test('releasetexten har nyheter för den aktuella versionen, installation och fu
  assert.match(out,new RegExp('## SortBro '+manifest.version.replace(/\./g,'\\.')));
  assert.match(out,/Installera eller uppdatera/);
  assert.match(out,/[0-9a-f]{64}  SortBro-Thunderbird\.xpi/);
- assert.match(out,/\| `updates\.json` \|/);
+ assert.match(out,/SHA256SUMS\.txt/);assert.match(out,/ko-fi\.com\/tokke2/);
+ assert(out.length<1500,'releasetexten ska vara kort: '+out.length);
+ assert(out.split('\n').filter(l=>/^[-*] /.test(l)).length<=5,'högst fem punkter');
+ assert.doesNotMatch(out,/\|---\|/,'ingen filtabell');
  const bridge=execFileSync('python3',[path.join(ROOT,'tools','release_notes.py'),dir,'--bridge'],{encoding:'utf8'});
  assert.match(bridge,/Brygga för SortBro 1\.0\.0/);assert.match(bridge,/releases\/latest/);
 });
@@ -47,4 +50,31 @@ test('releasen samlar alla nio filer med kontrollsummor',()=>{
  const sh=fs.readFileSync(path.join(ROOT,'tools','release_files.sh'),'utf8');
  for(const f of ['SortBro-Thunderbird.xpi','SortBro-Thunderbird.xpi.sha256','updates.json','Uppdatera-SortBro.bat','SortBro-Uppdatera-Tyst.vbs','Schemalagg-SortBro-00.bat','LAS-MIG.md'])assert(sh.includes(f),f);
  assert.match(sh,/SHA256SUMS\.txt/);assert.match(sh,/-eq 9/);
+});
+
+test('uppdatering rör aldrig appens sparade uppgifter',()=>{
+ for(const f of fs.readdirSync(path.join(ROOT,'addon')).filter(f=>f.endsWith('.js'))){
+  const text=fs.readFileSync(path.join(ROOT,'addon',f),'utf8');
+  assert.doesNotMatch(text,/storage\.local\.(clear|remove)\s*\(/,f+' får inte radera lagringen');
+ }
+ const bat=fs.readFileSync(path.join(ROOT,'Uppdatera-SortBro.bat'),'utf8');
+ assert.doesNotMatch(bat,/browser-extension-data|storage[\\/]default|storage-sync/i,'skriptet rör inte tilläggets lagring');
+ for(const line of bat.split(/\r?\n/).filter(l=>/prefs\.js/i.test(l)))assert.doesNotMatch(line,/Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|>\s*"(?!%WORK%)/,'prefs.js får bara läsas');
+ /* Remove-Item får bara ta bort den tillfälliga XPI-filen eller gamla XPI-kopior i Lasfilter\Backup. */
+ for(const m of bat.matchAll(/Remove-Item[^;"]*/g)){
+  const before=bat.slice(Math.max(0,m.index-120),m.index);
+  assert(/^Remove-Item -LiteralPath \$(tmp|f) /.test(m[0])||/\$bak -Filter 'SortBro-\*\.xpi'[^;]*\| $/.test(before),'Remove-Item bara för egna XPI-filer: '+m[0]);
+ }
+ const bg=fs.readFileSync(path.join(ROOT,'addon','background.js'),'utf8');
+ assert.match(bg,/snapshotBeforeUpdate/);assert.match(bg,/storage_protected/);
+ assert.match(bg,/if\(App\.storageProtected\)return \{written:false,reason:'protected'\}/);
+});
+test('ikonerna byggs från en källa och är skarpa',()=>{
+ const master=fs.readFileSync(path.join(ROOT,'branding','SortBro-logo.svg'),'utf8');
+ assert.equal(fs.readFileSync(path.join(ROOT,'addon','icon.svg'),'utf8'),master,'addon/icon.svg ska vara identisk med mastern');
+ for(const f of ['SortBro-logo.svg','SortBro-logo-small.svg','SortBro-logo-horizontal.svg','SortBro-logo-horizontal-print.svg']){
+  const t=fs.readFileSync(path.join(ROOT,'branding',f),'utf8');
+  assert.doesNotMatch(t,/<filter|feDropShadow|feGaussianBlur|<image/,f+' ska vara skarp vektor');
+ }
+ assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'branding','SortBro-logo-horizontal-print.svg'),'utf8'),/<text/,'tryckfilen har konturerad text');
 });

@@ -2036,3 +2036,59 @@ test('självläkning: upprepade stopp ger växande väntetid före omstart',asyn
  const due2=app.autoRestartAt(due+2);assert.equal(await app.maybeAutoRestart(due2+1),true);
  assert.equal(app.restartStreak,1,'stopp direkt efter omstart dubblar nästa väntan');
 });
+
+/* ── Uppdateringsskydd (1.0.49) ────────────────────────────────────────── */
+function storedApi(initial){
+ const api=stubApi(),stored=structuredClone(initial);
+ api.storage.local.get=async keys=>{const out={};for(const k of [].concat(keys||[]))if(k in stored)out[k]=structuredClone(stored[k]);return out;};
+ api.storage.local.set=async obj=>{Object.assign(stored,structuredClone(obj));};
+ api.runtime.getManifest=()=>({version:'9.9.9'});
+ return {api,stored};
+}
+test('uppdatering: kopia av regler och inställningar sparas före start, inget skrivs över',async()=>{
+ const config={...C.defaults(),paused:true,rules:[{...exportRule,source:'inbox'}]};
+ const prefs={theme:'dark',fontSize:16};
+ const {api,stored}=storedApi({config,prefs,learned:{x:1},appVersion:'1.0.48',beforeReaderMigration:1});
+ const {app}=await loadBackground(api);
+ assert.equal(stored.appVersion,'9.9.9');
+ assert.equal(stored.updateSnapshots.length,1);
+ const snap=stored.updateSnapshots[0];
+ assert.equal(snap.from,'1.0.48');assert.equal(snap.to,'9.9.9');
+ assert.deepEqual(snap.config,config);assert.deepEqual(snap.prefs,prefs);assert.deepEqual(snap.learned,{x:1});
+ assert.deepEqual(stored.config,config,'reglerna i lagringen är oförändrade');assert.deepEqual(stored.prefs,prefs);
+ assert(app.logs.some(x=>/uppdatering 1\.0\.48 till 9\.9\.9: kopia sparad/.test(x.data?.detail||'')));
+ /* Samma version igen: ingen ny kopia. */
+ await loadBackground(api);assert.equal(stored.updateSnapshots.length,1);
+});
+test('uppdatering: högst tre kopior sparas och en ny installation får ingen',async()=>{
+ const {api,stored}=storedApi({});
+ await loadBackground(api);assert.equal(stored.updateSnapshots,undefined);assert.equal(stored.appVersion,'9.9.9');
+ const old=[1,2,3].map(i=>({from:'1.0.'+i,to:'1.0.'+(i+1),at:'x'}));
+ const two=storedApi({config:{...C.defaults()},appVersion:'1.0.4',updateSnapshots:old,beforeReaderMigration:1});
+ await loadBackground(two.api);
+ assert.equal(two.stored.updateSnapshots.length,3);assert.equal(two.stored.updateSnapshots[0].from,'1.0.4');
+});
+test('uppdatering: oläsbara regler skrivs aldrig över av en vanlig sparning eller en tom säkerhetskopia',async()=>{
+ const broken={schema:1,rules:'inte en lista',secretKeep:true};
+ const {api,stored}=storedApi({config:broken,appVersion:'9.9.9'});
+ const downloads=[];api.downloads.download=async x=>{downloads.push(x);return 1;};
+ const {app,tick}=await loadBackground(api);
+ assert.equal(app.storageProtected,true);assert.equal(app.engine.fault,'invalid_storage');
+ assert.equal(app.snapshot().storageProtected,true);
+ await assert.rejects(app.save({...C.defaults()}),e=>e.code==='storage_protected');
+ await assert.rejects(app.handle({type:'setMode',paused:false,dryRun:true,revision:app.engine.config.revision}),e=>e.code==='storage_protected');
+ assert.deepEqual(stored.config,broken,'de oläsbara reglerna ligger kvar exakt');
+ const backup=await app.autoBackup();assert.equal(backup.written,false);assert.equal(backup.reason,'protected');
+ await tick.flush(20);assert.equal(downloads.filter(d=>/sortbro-regler/.test(d.filename)).length,0,'ingen tom kopia skrivs till disken');
+ assert(errorLogs(app).some(x=>/uppdateringsskydd/.test(x.data?.detail||'')));
+ /* Ett uttryckligt val ersätter reglerna och häver skyddet. */
+ await app.save({...C.defaults(),rules:[]},{replaceStored:true});
+ assert.equal(app.storageProtected,false);assert.notDeepEqual(stored.config,broken);
+});
+test('uppdatering: tom regellista ger ingen automatisk säkerhetskopia, knappen fungerar ändå',async()=>{
+ const {app,api}=await loadBackground();
+ const downloads=[];api.downloads.download=async x=>{downloads.push(x);return 1;};
+ fakeEngineWithRules(app);app.lastBackupWeek='';
+ const auto=await app.autoBackup();assert.equal(auto.written,false);assert.equal(auto.reason,'empty');
+ assert.equal(downloads.filter(d=>/sortbro-regler/.test(d.filename)).length,0);
+});

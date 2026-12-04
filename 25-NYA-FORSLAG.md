@@ -1,6 +1,6 @@
 # 25 nya förslag för SortBro
 
-© Rickard Längkvist · underlag till version efter 1.0.37
+© SortBro · underlag till version efter 1.0.37
 
 > **Detta är förslag, inte byggda funktioner.** Enligt vår arbetsordning byggs bara de nummer du väljer. Varje förslag är kontrollerat mot nuvarande kod och mot de krav som gäller: allt ska fungera lokalt i Thunderbird, utan nya behörigheter, utan molntjänster och utan oåterkalleliga massåtgärder.
 

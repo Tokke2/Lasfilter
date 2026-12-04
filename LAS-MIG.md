@@ -1,10 +1,17 @@
 # SortBro – smart mejlsortering för Thunderbird
 
-© Rickard Längkvist
+© SortBro
 
 > Tilläggets id är `lasfilter@lokala-verktyg.invalid` och installationsfilen heter `SortBro-Thunderbird.xpi`. Versionen står i `addon/manifest.json`.
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
+
+## Nyheter i 1.0.49
+
+- **Dina uppgifter ligger kvar vid uppdatering.** Vid varje versionsbyte sparar SortBro först en orörd kopia av regler, inställningar och inlärda förslag (de tre senaste versionsbytena).
+- **Oläsbara regler skrivs aldrig över.** Kan en ny version inte läsa dina sparade regler lämnas de orörda, och ingen tom säkerhetskopia ersätter den gamla – tills du själv importerar eller återställer en kopia.
+- **Skarpare logotyp och ikoner.** Ny logotyp utan suddiga skuggor, en egen variant för små storlekar, nya symboler i appen och tryckfiler i `branding/`.
+- **Kortare releasesida och README**, och stöd via Ko-fi och PayPal direkt på GitHub. Donationsmenyn i appen finns kvar.
 
 ## Nyheter i 1.0.48
 
@@ -280,7 +287,7 @@ Du behöver inte vänta på nästa automatiska körning eller på att nya mejl k
 - **Svenska & Engelska** växlas direkt i toppbaren (*SV · Svenska* / *EN · English*).
 - **Årstidsteman** (*Auto · 🌸 Vår · ☀️ Sommar · 🍂 Höst · ❄️ Vinter*). Årstiden färgar gränssnittet, hälsningen, det dynamiska SVG-landskapet i hero-kortet, SortBro-logotypen och verktygsfältsikonen. *Auto* följer kalendern; ett manuellt val ligger kvar tills du ändrar det.
 - **Animerad puls** på sifferkorten när antalet regler, köade mejl, flyttar eller matchningar ändras.
-- **Hjälp → Donationer** öppnar en egen dialog i appen med **Swish standard-QR** till **0721817177** samt enbart knappar till **paypal.me/Rickard3dPrint** och **ko-fi.com/tokke2**. PayPal och Ko-fi har inga QR-koder. Ingen separat stödsida. Mottagaruppgifterna är fasta i appen och gåvor är frivilliga; inget låses upp. Swish-beloppet gäller bara Swish. För PayPal/Ko-fi väljs beloppet hos tjänsten.
+- **Hjälp → Donationer** öppnar en egen dialog i appen med **Swish standard-QR** samt knappar till PayPal och Ko-fi. PayPal och Ko-fi har inga QR-koder. Ingen separat stödsida. Mottagaruppgifterna är fasta i appen och gåvor är frivilliga; inget låses upp. Swish-beloppet gäller bara Swish. För PayPal/Ko-fi väljs beloppet hos tjänsten.
 
 ## Ingen antalsbroms – större körningar delas upp
 
@@ -708,7 +715,7 @@ Verifierat med **595 automatiska tester, 557 DOM-kontroller och 64 Chromium-layo
 
 ## Nyheter i 1.0.33
 
-- **QR endast för Swish.** Donationsdialogen under **Hjälp → Donationer** behåller lokal Swish standard-QR till **0721817177**, beloppsval och meddelandet SortBro.
+- **QR endast för Swish.** Donationsdialogen under **Hjälp → Donationer** behåller lokal Swish standard-QR, beloppsval och meddelandet SortBro.
 - **PayPal och Ko-fi har endast knappar.** Deras QR-rutor, visa/dölj-knappar, händelsehanterare, extra stilar och översättningstexter är borttagna. De fasta betalningslänkarna är oförändrade; belopp väljs hos respektive tjänst.
 - **Endast via appen.** SortBro-anpassad dialog och tacktext, ingen egen stödsida. Inga externa QR-tjänster, nya behörigheter eller ändringar i flyttmotor, regler eller veckobackuper.
 
@@ -718,7 +725,7 @@ Verifierat med **599 automatiska tester, 571 DOM-kontroller och 64 Chromium-layo
 
 - **Ny stil i Hjälp → Donationer.** Stödsidesexemplet är anpassat till SortBro, i den befintliga dialogen: grönt och varmt guld, tydliga kort för Swish, PayPal och Ko-fi, beloppsknappar och personlig tacktext. Inga recepttexter, påhittade procenttal eller nya betalningsvillkor har följt med.
 - **Ljust, mörkt och smala fönster.** Betalningskorten ligger bredvid varandra när det finns plats och staplas annars. Hela innehållet, även rubriken, kan rullas medan Stäng-knappen finns kvar. Tangentbordsfokus, Escape och återgång till menyn är bevarade. Dekorativa knappövergångar används bara när minskad rörelse inte har valts.
-- **Oförändrad betalning och integritet.** Swish använder samma lokala C-format till **0721817177**, valfritt helt belopp och meddelandet SortBro. PayPal-/Ko-fi-knappar och deras lokala QR-länkar är kvar; belopp väljs hos respektive tjänst. Ingen extern QR-tjänst, nätverkskod, ny behörighet eller separat stödsida. Flyttmotor, spärrar, regler och veckobackuper är oförändrade.
+- **Oförändrad betalning och integritet.** Swish använder samma lokala C-format, valfritt helt belopp och meddelandet SortBro. PayPal-/Ko-fi-knappar och deras lokala QR-länkar är kvar; belopp väljs hos respektive tjänst. Ingen extern QR-tjänst, nätverkskod, ny behörighet eller separat stödsida. Flyttmotor, spärrar, regler och veckobackuper är oförändrade.
 
 Verifierat med **598 automatiska tester, 576 DOM-kontroller och 64 Chromium-layouter** (SV/EN, ljust/mörkt, 360/600/840/1280 px, 12/14/20/24 px). QR-formatet avkodas av en oberoende QR-avkodare. **Ingen riktig Swish-, PayPal- eller Ko-fi-betalning har genomförts här; ingen ny native Thunderbird-körning.** Installera ovanpå befintlig version utan att avinstallera.
 
@@ -752,9 +759,9 @@ Verifierat med **533 automatiska tester, 545 DOM-kontroller och 24 Chromium-layo
 
 ## Nyheter i 1.0.28
 
-- **Swish, PayPal och Ko-fi i samma donationsdialog.** Under **Hjälp → Donationer** finns nu också knappar till **https://paypal.me/Rickard3dPrint** och **https://ko-fi.com/tokke2**. Den korta, personliga texten om frivilligt stöd och gratis funktioner är kvar.
+- **Swish, PayPal och Ko-fi i samma donationsdialog.** Under **Hjälp → Donationer** finns nu också knappar till PayPal och Ko-fi. Den korta, personliga texten om frivilligt stöd och gratis funktioner är kvar.
 - **Knapp eller QR-länk.** Öppna PayPal/Ko-fi med knappen eller välj **Visa QR-kod** och skanna med mobilkameran. QR-koderna genereras lokalt utan någon extern QR-tjänst. Knapparna och QR-koderna leder till samma fasta adresser. Länkar öppnas separat med skydd mot åtkomst till ursprungsfönstret och utan referrer.
-- **Swish standard är oförändrat.** **0721817177**, valfritt helt belopp och meddelandet **SortBro**. Skanna denna kod med **Swish-appen**, inte PayPal-/Ko-fi-koderna. Swish-beloppet följer inte med till de andra tjänsterna – där väljs beloppet separat.
+- **Swish standard är oförändrat.** Valfritt helt belopp och meddelandet **SortBro**. Skanna denna kod med **Swish-appen**, inte PayPal-/Ko-fi-koderna. Swish-beloppet följer inte med till de andra tjänsterna – där väljs beloppet separat.
 - **Ingen betalningshantering i tillägget.** Kontrollera mottagaren hos tjänsten innan du betalar. SortBro ser inte betaluppgifter eller betalningsstatus. Externa tjänster har egna villkor och integritetspolicyer. Mottagaruppgifterna kan inte redigeras i appens inställningar.
 
 Verifierat med **523 automatiska tester, 530 DOM-kontroller och 48 Chromium-layouter** (SV/EN, ljust/mörkt, 400/840/1280 px, 12/14/20/24 px). Swish- och länk-QR avkodas med en oberoende testavkodare. Webbläsartesterna kontrollerar länkaktivering med simulerade externa svar; inga verkliga betalningar, mottagarkonton eller skanningar i betalappar har verifierats. Inga nya tilläggsbehörigheter eller körberoenden. Licensen, flyttmotorn, uppdateringen och veckobackupen är oförändrade.
@@ -762,7 +769,7 @@ Verifierat med **523 automatiska tester, 530 DOM-kontroller och 48 Chromium-layo
 ## Nyheter i 1.0.27
 
 - **Donationer under Hjälp.** En egen dialogruta ersätter stödfliken och den långa stödsidan. Varm, kort text om frivilligt stöd till utveckling, felsökning och Thunderbird-kompatibilitet – inga nivåer, påhittade siffror eller betalväggar.
-- **Bara Swish standard-QR.** Fast mottagare **0721817177**, meddelandet **SortBro**, knappar för 25/50/100/200 kr och eget helt belopp 1–99 999 kr. Belopp och meddelande kan ändras i Swish. Kontrollera alltid mottagare och belopp i Swish före godkännande.
+- **Bara Swish standard-QR.** Fast mottagare, meddelandet **SortBro**, knappar för 25/50/100/200 kr och eget helt belopp 1–99 999 kr. Belopp och meddelande kan ändras i Swish. Kontrollera alltid mottagare och belopp i Swish före godkännande.
 - **Lokalt och utan betalningsspårning.** QR-bilden skapas i tillägget utan externa tjänster. Ingen betalning utförs av SortBro och ingen betalningsbekräftelse visas. Ogiltigt belopp döljer QR-koden så att en gammal summa inte råkar användas. PayPal, Ko-fi och mobilkamera-läget är borttagna.
 - **Lätt att öppna och stänga.** Tangentbordsfokus stannar i dialogen. Stäng, Escape eller klick utanför återgår till Hjälp. Regler, osparade utkast och inställningar påverkas inte. Svensk/engelsk text och ljust/mörkt tema.
 
@@ -907,7 +914,7 @@ Utseendevalen sparas lokalt. Snabba ändringar köas så att inställningarna in
 
 ## Nyheter i 1.0.14
 
-- **Copyright:** © Rickard Längkvist visas i appens sidfot och dokumentationen. Licensvillkoren är oförändrade.
+- **Copyright:** © SortBro visas i appens sidfot och dokumentationen. Licensvillkoren är oförändrade.
 
 ## Nyheter i 1.0.13
 

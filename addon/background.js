@@ -241,6 +241,8 @@ App.weekKey=date=>{
 App.backupFilePattern=/[\\/]Lasfilter[\\/]Regelbackuper[\\/]sortbro-regler-\d{4}-\d{2}-\d{2}\.json$/;
 App.autoBackup=async({force=false}={})=>{
  const e=App.engine;if(!e)return {written:false,reason:'no_engine'};
+ /* En kopia av olästa eller tomma regler får aldrig ersätta en bra kopia på disken. */
+ if(App.storageProtected)return {written:false,reason:'protected'};
  if(!force&&e.config.autoBackup===false)return {written:false,reason:'off'};
  const rules=e.config.rules;
  const payload={format:'lasfilter-rules',app:'SortBro',version:1,exported:new Date().toISOString(),rules,folders:[]};
@@ -254,6 +256,7 @@ App.autoBackup=async({force=false}={})=>{
     En gång i veckan är takten, och knappen finns för den som inte vill vänta. */
  const weekly=force||App.lastBackupWeek!==week;
  if(!weekly)return {written:false,reason:'not_due',count:rules.length,week};
+ if(!force&&!e.config.rules.length)return {written:false,reason:'empty'};
  const name=App.autoBackupNames.latest;
  const write=async filename=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
@@ -1161,7 +1164,7 @@ App.snapshot=()=>{
  const e=App.engine;
  return {config:e.config,prefs:App.prefs,readerPause:App.readerPauseState(),stats:e.stats,queued:e.pending.size,blocked:e.blocked(),inflight:e.inflight.size,
    health:e.healthState?.()||{global:null,holds:[]},fault:e.fault,lastCheck:e.lastCheck,moveMode:e.config.moveMode,hourly:e.config.hourly,sweepMinutes:e.config.sweepMinutes,newInboxDirect:e.config.newInboxDirect,openWindow:e.config.openWindow,
-   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),healAt:App.nextHealAt(),lastHeal:App.lastHeal,display:e.displayState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
+   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),storageProtected:App.storageProtected,healAt:App.nextHealAt(),lastHeal:App.lastHeal,display:e.displayState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
    enabledRules:e.config.rules.filter(r=>r.enabled).length,installType:App.selfInfo.installType,paths:App.paths,
    backups:App.backups.map((x,i)=>({index:i,time:x.time,count:x.config.rules.length})),
    /* Provkörning och inlärda förslag följer med i statusen så att gränssnittet
@@ -1179,12 +1182,53 @@ App.mutate=fn=>{
   try{return await fn();}finally{e.hold=false;App.changed();}
  });App.editChain=p.catch(()=>{});return p;
 };
-App.save=async(next,{backup=false,discard=false}={})=>{
+/* ── Uppdateringsskydd ───────────────────────────────────────────────────
+   Regler, inställningar, inlärda förslag och kö ligger i Thunderbirds lagring
+   och följer med vid en uppdatering – XPI-filen byts, lagringen rörs inte.
+   Här skyddas de också mot den nya versionen själv:
+   – vid versionsbyte sparas en orörd kopia (de tre senaste versionsbytena),
+   – kan den nya versionen inte läsa reglerna låses lagringen för skrivning tills
+     du själv importerar eller återställer en kopia. */
+App.storageProtected=false;App.protectReason='';
+App.protectStorage=reason=>{
+ if(App.storageProtected)return;
+ App.storageProtected=true;App.protectReason=String(reason||'');
+ /* Under starten är loggen inte inläst än; då skrivs raden när den är det. */
+ if(App.engine)App.protectLog();
+};
+App.protectLog=()=>{try{App.log('error',0,'uppdateringsskydd: sparade regler lamnas orörda ('+App.protectReason+') - importera eller aterstall en kopia for att fortsatta');}catch{}};
+App.snapshotBeforeUpdate=async data=>{
+ const version=String(B.runtime.getManifest?.()?.version||'');
+ if(!version||data.appVersion===version)return '';
+ const from=typeof data.appVersion==='string'?data.appVersion:'okand';
+ const keep=['config','prefs','learned','trial','backups'];
+ const has=keep.some(k=>data[k]!==undefined);
+ const old=Array.isArray(data.updateSnapshots)?data.updateSnapshots.filter(x=>x&&typeof x==='object').slice(0,2):[];
+ const next={};
+ if(has){
+  const snap={from,to:version,at:new Date().toISOString()};
+  for(const k of keep)if(data[k]!==undefined)snap[k]=structuredClone(data[k]);
+  next.updateSnapshots=[snap,...old];
+ }
+ next.appVersion=version;
+ await B.storage.local.set(next);
+ if(has){
+  const n=Array.isArray(data.config?.rules)?data.config.rules.length:0;
+  return 'uppdatering '+from+' till '+version+': kopia sparad, regler och installningar orörda ('+n+' regler)';
+ }
+ return '';
+};
+App.save=async(next,{backup=false,discard=false,replaceStored=false}={})=>{
+ /* Kunde de sparade reglerna inte läsas av den här versionen ligger de kvar
+    orörda. Bara ett uttryckligt val (importera eller återställ en kopia) får
+    ersätta dem – aldrig en vanlig sparning med tomma standardinställningar. */
+ if(App.storageProtected&&!replaceStored)throw new C.RuleError('storage_protected');
  const e=App.engine;next=C.config(next);
  if(discard)await e.clearPending();
  const backups=backup?[{time:new Date().toISOString(),config:structuredClone(e.config)},...App.backups].slice(0,5):App.backups;
  await App.write(()=>B.storage.local.set({config:next,backups,work:e.recordList()}));
  e.config=next;e.epoch++;e.invalidateFolders();for(const j of e.pending.values())j.hiddenSince=null;
+ if(replaceStored&&App.storageProtected){App.storageProtected=false;App.protectReason='';App.log('debug',0,'uppdateringsskydd havt: nya regler sparades efter ditt val');}
  App.backups=backups;App.changed();
 };
 App.checkRevision=rev=>{if(rev!==App.engine.config.revision)throw new C.RuleError('stale_config');};
@@ -1426,13 +1470,13 @@ App.handle=async msg=>{
    const combined=msg.merge===true?[...baseRules,...normalized]:normalized;
    const rules=C.validateRules(combined);await App.checkRules(rules);
    const pauseOnImport=!msg.keepMode;
-   await App.save({...e.config,rules,paused:pauseOnImport?true:e.config.paused,dryRun:pauseOnImport?true:e.config.dryRun,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+1},{backup:true,discard:true});
+   await App.save({...e.config,rules,paused:pauseOnImport?true:e.config.paused,dryRun:pauseOnImport?true:e.config.dryRun,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+1},{backup:true,discard:true,replaceStored:true});
    App.log('rules_saved',rules.length);return App.snapshot();
   });
   case 'restoreBackup':return App.mutate(async()=>{
    App.checkRevision(msg.revision);const backup=App.backups[msg.index];if(!backup)throw new C.RuleError('bad_request');
    const rules=C.validateRules(backup.config.rules);await App.checkRules(rules);
-   await App.save({...e.config,rules,paused:true,dryRun:true,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+1},{backup:true,discard:true});
+   await App.save({...e.config,rules,paused:true,dryRun:true,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+1},{backup:true,discard:true,replaceStored:true});
    App.log('backup_restored',rules.length);return App.snapshot();
   });
   case 'clearBlocked':return App.mutate(async()=>{if(msg.confirmed!==true)throw new C.RuleError('bad_request');await e.clearBlocked();await App.save({...e.config,paused:false,revision:e.config.revision+1});App.log('settings_saved');return App.snapshot();});
@@ -1502,14 +1546,17 @@ App.open=async tab=>{
  const created=await B.tabs.create({url:B.runtime.getURL('ui.html')});App.uiTab=created.id;
 };
 App.ready=(async()=>{
- const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay']);
+ const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay','appVersion','updateSnapshots']);
+ /* Uppdateringsskydd: före allt annat sparas en orörd kopia av det som låg
+    lagrat när versionen byttes. Inget i lagringen skrivs över av en uppdatering. */
+ const updateNote=await App.snapshotBeforeUpdate(data).catch(()=>'');
  /* Vilken vecka som senast fick en daterad kopia – avgör om nästa körning ska skriva en. */
  if(typeof data.backupWeek==='string'&&/^\d{4}-W\d{2}$/.test(data.backupWeek))App.lastBackupWeek=data.backupWeek;
  if(typeof data.cacheDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.cacheDay))App.lastCacheDay=data.cacheDay;
  if(typeof data.lastArchivedDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.lastArchivedDay))App.lastArchivedDay=data.lastArchivedDay;
  let cfg=C.defaults(),fault='';
  try{App.readerPauseUntil=C.readerPauseState(data.readerPauseUntil===undefined?0:data.readerPauseUntil,Date.now()).until;App.readerPauseWasActive=App.readerPauseState().paused;}catch{App.readerPauseUntil=-1;fault='invalid_storage';}
- try{if(data.config!==undefined)cfg=C.config(data.config);}catch{fault='invalid_storage';}
+ try{if(data.config!==undefined)cfg=C.config(data.config);}catch{fault='invalid_storage';App.protectStorage('config_unreadable');}
  // The requested correction is applied once to existing window rules. Later
  // explicit timing choices remain untouched; no weekly backup is triggered here.
  if(!fault&&data.beforeReaderMigration!==1){
@@ -1545,6 +1592,8 @@ App.ready=(async()=>{
  const savedSweep=Number(data.sweepAt);
  if(Number.isFinite(savedSweep)&&savedSweep>0){App.lastAutoSweep=savedSweep;if(!App.engine.lastSweep)App.engine.lastSweep=savedSweep;}
  App.log('start');
+ if(updateNote)App.log('debug',0,updateNote);
+ if(App.storageProtected)App.protectLog();
  /* En visningsspärr från en äldre version är inte längre ett stopp. Rensa den
     innan felloggen städas, så att uppdateringen inte visar en falsk "STOPPAD". */
  App.clearLegacyDisplayFault();
@@ -1576,6 +1625,8 @@ App.ready=(async()=>{
   if(overdue)App.log('debug',0,'svepet ar forsenat sedan forra gangen - tar igen det direkt vid start');
  }
 })().catch(()=>{
+ /* Starten kraschade: arbeta vidare, men skriv aldrig över det som ligger lagrat. */
+ App.protectStorage('start_failed');
  if(!App.engine)App.engine=new LasEngine(B,C.defaults(),{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);}});
  App.engine.stop('storage_error');
 });

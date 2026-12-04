@@ -20,7 +20,7 @@ async function render(parts,{lang='sv',deny=false,visible=true,readerPause={paus
  await w.eval(source);return {dom,w,calls,controls};
 }
 test('läsfönster skriver mejltext före kvitto och behåller stängknappen',async()=>{
- const {dom,w,calls}=await render([{type:'text/plain',body:'Hej Rickard!\nDin faktura är betald.'}]);
+ const {dom,w,calls}=await render([{type:'text/plain',body:'Hej Anna!\nDin faktura är betald.'}]);
  try{assert.equal(calls[1].type,'readerReady');assert.equal(calls[1].token,'test-token');assert.match(w.document.getElementById('body').textContent,/faktura är betald/);assert.match(w.document.getElementById('status').textContent,/tills du stänger/);assert.equal(w.document.querySelectorAll('h1 script').length,0);assert.equal(w.document.getElementById('error').hidden,true);}finally{dom.window.close();}
 });
 test('HTML-mejl visas som text utan skript, bilder, formulär eller klickbara fjärrlänkar',async()=>{

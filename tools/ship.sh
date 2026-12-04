@@ -124,11 +124,9 @@ cat <<EOF
   Release:   https://github.com/Tokke2/Lasfilter/releases/tag/v$NEW
   Uppdatering: https://github.com/Tokke2/Lasfilter/releases/latest/download/updates.json
 
-  Arbetsflödet lägger tre filer på releasen v$NEW – och på bryggan v1.0.0,
-  som redan installerade kopior läser:
-
-    updates.json              (måste ligga löst, adressen är inbakad)
-    SortBro-Thunderbird.xpi   (måste ligga löst, Thunderbird packar inte upp)
-    SortBro-$NEW.zip          (allt: XPI, kontrollsumma, updates.json,
-                               Uppdatera-SortBro.bat och LAS-MIG.md)
+  Arbetsflödet lägger alla nio filer (XPI, kontrollsumma, updates.json,
+  Windows-skripten, LAS-MIG.md, SortBro-$NEW.zip och SHA256SUMS.txt) på
+  releasen v$NEW och på bryggan v1.0.0, skriver releasetexten, kontrollerar
+  det publicerade mot det byggda och städar bort äldre releaser (taggarna
+  finns kvar).
 EOF

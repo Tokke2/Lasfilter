@@ -102,6 +102,9 @@ node tester/dom_check.cjs
 
 say "6/7 · kontrollerar att version, hash och adresser hör ihop"
 python3 tools/verify_release.py
+REL=$(tools/release_files.sh | tail -1)
+python3 tools/release_notes.py "$REL" >/dev/null || die "releasetexten kunde inte skrivas – lägg till ## Nyheter i $NEW i LAS-MIG.md"
+echo "releasefiler: $(ls "$REL" | wc -l) st i $REL"
 
 if [ "$CHECK_ONLY" = "1" ]; then
  say "klart (endast kontroll) – version $NEW är byggd men inte publicerad"

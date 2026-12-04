@@ -6,6 +6,18 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.48
+
+- **Självläkande osäkra flyttar:** när en flytt saknar kvitto (`uncertain_move`) letar SortBro själv upp mejlet med dess Message-ID efter 2, 5, 15 och 30 minuter och sedan varje timme. Ligger mejlet i målet och inte i källan räknas flytten som klar. Ligger det kvar i källan och inte i målet blev flytten aldrig av. Är alla försök kända hävs spärren av sig själv och ett svep tar igen det som missats. Finns en kopia på båda ställena, inget mejl alls eller ett sökfel ligger spärren kvar – SortBro gissar aldrig. Felrutan visar när nästa kontroll görs.
+- **Hängande kontroller släpps:** om ett Thunderbird-anrop aldrig svarar släpps kontrollen efter tre minuter, i stället för att kön står still tills Thunderbird startas om. En flytt som redan har startat rörs aldrig, och den gamla kontrollen kan inte flytta något om den vaknar senare.
+- **Pulsen kan inte tystna:** ett fel i en enskild del av bakgrundspulsen stoppar inte längre resten, och en egen vakt startar om pulsen om den har stått still i över en minut.
+- **Lugnare omstarter:** kommer samma stopp tillbaka direkt efter en automatisk omstart dubblas väntetiden (20 min, 40 min, 80 min … högst 4 timmar). En timme utan stopp nollställer väntetiden.
+- **Säkrare tillägg:** innehållspolicyn blockerar nu även plugin-objekt, `<base>` och formulärnavigering (`object-src 'none'; base-uri 'none'; form-action 'none'`). Releasekontrollen stoppar en release om tillägget får nya rättigheter, laddar kod utifrån, använder `eval` eller råkar innehålla test- eller skriptfiler.
+- **Städad release-sida med alla filer:** varje release har nu alla nio filer löst – XPI, kontrollsumma, `updates.json`, de tre Windows-skripten, handboken, hela zippen och `SHA256SUMS.txt` – och en releasetext med nyheter, installation och kontrollsummor. Bara den senaste versionen och bryggan v1.0.0 ligger kvar som releaser. Äldre versioner finns kvar som git-taggar.
+- **Säkrare publicering:** GitHub-verktygen är låsta till exakta commit-SHA, rättigheterna är minsta möjliga, taggen måste stämma med versionen och arbetsflödet hämtar tillbaka filerna från GitHub och jämför dem med det som byggdes.
+
+Verifierat med **644 automatiska tester** (17 nya för självläkning och releasesäkerhet) och **581 DOM-kontroller**. Chromium-layoutkontrollen kunde inte köras i den här miljön (ingen webbläsare). Gränssnittsändringen är en textrad i felrutan.
+
 ## Nyheter i 1.0.47
 
 - **Gammalt visningsstopp rensas vid start:** en sparad `display_error`-spärr från versioner före 1.0.41 återuppstår inte längre som **STOPPAD** efter uppdateringen. SortBro väntar i stället på visningsfrågan och flyttar ingenting medan svaret är okänt.

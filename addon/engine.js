@@ -9,7 +9,7 @@ class Engine {
   this.api=api;this.config=config;this.hooks=hooks;this.now=hooks.now||Date.now;
   this.pending=new Map();this.records=new Map();this.inflight=new Map();this.done=new Set();
   this.failure=null;this.faultHolds=new Map();this.folderAccounts=new Map();this.incidentSerial=0;
-  this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;
+  this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;this.tickSerial=0;this.tickToken=0;
   /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
      väntetid i stället för att hela motorn stoppas. */
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
@@ -394,6 +394,59 @@ class Engine {
   this.change();if(this.pending.size)this.hooks.kick?.();
   return true;
  }
+ /* ── Självläkning ───────────────────────────────────────────────────────
+    1. En kontroll som hängt sig (ett Thunderbird-anrop som aldrig svarar)
+       släpps efter tre minuter. Epoken höjs, så den gamla kontrollen kan inte
+       flytta något om den vaknar senare. En startad flytt rörs aldrig. */
+ releaseStuck(now=this.now()){
+  const limit=this.hooks.stuckMs??180000,since=Number(this.lastCheck)||now;
+  if(!this.busy||this.inflight.size||now-since<limit)return false;
+  this.tickToken=++this.tickSerial;this.epoch++;this.busy=false;
+  for(const job of this.pending.values())if(job.record.stage==='pending'){job.hiddenSince=null;job.waitingWindow=false;}
+  this.log('debug',0,'sjalvlakning: en kontroll hade hangt sig i '+Math.round((now-since)/1000)+' s och slapptes - ingen flytt hade startat');
+  this.change();if(this.enabled()&&this.pending.size)this.hooks.kick?.();
+  return true;
+ }
+ /* 2. Ett osäkert flyttförsök utreds i efterhand med mejlets Message-ID:
+       – exakt ett mejl i målet och inget i källan  → flytten blev klar,
+       – exakt ett mejl i källan och inget i målet  → flytten blev aldrig av,
+       – allt annat (båda, inget, flera, fel)       → spärren ligger kvar.
+       Först när varje försök är känt hävs spärren. Ett mejl som aldrig flyttades
+       provas inte igen i denna session; nästa start eller svep tar det. */
+ async healAttempted(){
+  if(this.inflight.size||this.busy||this.sweeping||this.untrustedWork!==undefined)return null;
+  if(['invalid_storage','storage_error'].includes(this.fault))return null;
+  const active=new Set([...this.pending.values()].map(j=>j.record.key));
+  const list=[...this.records.values()].filter(r=>r.stage==='attempted'&&!active.has(r.key));
+  const probe=async(folderId,headerMessageId)=>{
+   let page;
+   try{page=await this.withTimeout(this.api.messages.query({folderId,headerMessageId}),8000);if(page?.id||!Array.isArray(page?.messages))return null;return page.messages;}
+   catch{return null;}finally{if(page?.id)await this.withTimeout(this.api.messages.abortList(page.id),2000,()=>{}).catch(()=>{});}
+  };
+  let confirmed=0,notMoved=0,unresolved=0;
+  for(const r of list){
+   if(!r.source||!r.target||r.source===r.target){unresolved++;continue;}
+   const dst=await probe(r.target,r.headerMessageId),src=await probe(r.source,r.headerMessageId);
+   const same=(m,folderId,strict)=>m&&m.folder?.id===folderId&&m.headerMessageId===r.headerMessageId&&+new Date(m.date)===r.date&&(!strict||m.size===r.size);
+   if(dst?.length===1&&src?.length===0&&same(dst[0],r.target,false)){
+    this.records.delete(r.key);this.done.add(r.key);confirmed++;this.stats.moved++;this.log('moved',1);
+   }else if(src?.length===1&&dst?.length===0&&same(src[0],r.source,true)){
+    this.records.delete(r.key);this.done.add(r.key);notMoved++;
+   }else unresolved++;
+  }
+  if(!list.length&&this.fault!=='uncertain_move')return {confirmed,notMoved,unresolved};
+  this.trimDone();
+  if(confirmed||notMoved)await this.persist({phase:'journal_confirmation',called:null});
+  if(list.length)this.log('debug',0,'sjalvlakning: osakra flyttar kontrollerade bekraftade='+confirmed+' ej_flyttade='+notMoved+' oklara='+unresolved);
+  if(!unresolved&&this.fault==='uncertain_move'&&!this.blocked()){
+   this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.invalidateFolders();
+   await this.saveHealth();
+   this.log('debug',0,'sjalvlakning: sparren for osaker flytt havdes automatiskt - alla forsok ar nu kanda');
+   if(this.pending.size)this.hooks.kick?.();
+  }
+  this.invalidateFolders();this.change();
+  return {confirmed,notMoved,unresolved};
+ }
  async confirmMove(id,op,after=null){
   if(op.confirmed)return true;
   op.confirmed=true;
@@ -688,6 +741,9 @@ class Engine {
  }
  async tick(){
   if(this.busy||!this.enabled()||!this.pending.size)return;
+  /* Varje kontroll får en egen biljett. Släpper vakten en kontroll som hängt
+     sig får den gamla inte nollställa "upptagen" för en ny kontroll. */
+  const token=this.tickToken=++this.tickSerial;
   this.busy=true;const epoch=this.epoch;this.lastCheck=this.now();
   try{
    const jobs=[...this.pending.values()];
@@ -723,6 +779,7 @@ class Engine {
    if(!this.fault)this.stop('internal_error',{phase:error?.phase||'unknown',reason:H.reason(error),called:false});
   }
   finally{
+   if(this.tickToken!==token)return;
    this.busy=false;this.change();
    if(this.enabled()&&this.pending.size){
     const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));

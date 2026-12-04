@@ -1989,3 +1989,50 @@ test('olast-återställning: försvunnet mejl ger en enda informationsrad, inget
  assert.equal(errorLogs(app).length,0);
  assert.equal(app.logs.filter(x=>/olast_aterstallning/.test(x.data?.detail||'')).length,1);
 });
+
+/* ── Självläkning i bakgrunden (1.0.48) ────────────────────────────────── */
+test('självläkning: osäker flytt utreds enligt schema och spärren hävs när svaret är säkert',async()=>{
+ const m={headerMessageId:'id@invalid',date:new Date('2026-10-01'),size:100};
+ const work=[{key:C.fingerprint(m),headerMessageId:m.headerMessageId,date:+m.date,size:100,source:'source',target:'target',ruleId:'r1',created:Date.now(),rulesVersion:0,stage:'attempted'}];
+ const {app,tick,api}=await healthBackground({work});await app.writeChain;
+ assert.equal(app.engine.fault,'uncertain_move');
+ const now=tick.now(),due=app.nextHealAt(now);
+ assert(due>now&&due<=now+2*60000+1000,'första kontrollen efter två minuter');
+ assert.equal(app.snapshot().healAt,due);
+ assert.equal(await app.selfHeal(due-1000),null);
+ /* Inget hittas: spärren ligger kvar och nästa försök skjuts upp. */
+ const first=await app.selfHeal(due+1);assert.equal(first.unresolved,1);assert.equal(app.engine.fault,'uncertain_move');
+ const next=app.nextHealAt(due+1);assert(next>=due+1+5*60000-1);
+ /* Mejlet ligger kvar i källan: flytten blev aldrig av. */
+ api.messages.query=async q=>({messages:q.folderId==='source'?[{id:7,folder:{id:'source',accountId:'a'},headerMessageId:m.headerMessageId,date:m.date,size:100}]:[]});
+ const second=await app.selfHeal(next+1);assert.deepEqual(second,{confirmed:0,notMoved:1,unresolved:0});
+ assert.equal(app.engine.fault,'');assert.equal(app.engine.blocked(),0);assert.equal(app.snapshot().healAt,null);
+ assert.equal(app.snapshot().lastHeal.notMoved,1);
+});
+test('självläkning: oläsbar lagring utreds aldrig automatiskt',async()=>{
+ const {app,tick}=await healthBackground({health:{global:null,holds:[{message:'SECRET'}]}});
+ assert.equal(app.engine.fault,'invalid_storage');assert.equal(app.nextHealAt(),null);
+ assert.equal(await app.selfHeal(tick.now()+24*3600000),null);assert.equal(app.engine.fault,'invalid_storage');
+});
+test('självläkning: ett undantag i pulsen tystar den aldrig',async()=>{
+ const {app,tick}=await loadBackground();
+ const before=tick.pending();
+ app.refreshReaderPause=()=>{throw new TypeError('trasig');};
+ app.pulse();
+ assert(tick.pending()>=1&&app.timer,'nästa puls är bokad');
+ assert(app.logs.some(x=>/puls_fel TypeError/.test(x.data?.detail||'')));
+ void before;
+});
+test('självläkning: upprepade stopp ger växande väntetid före omstart',async()=>{
+ const {app}=await healthBackground({});
+ assert.equal(app.autoRestartDelay(),20*60000);
+ app.restartStreak=1;assert.equal(app.autoRestartDelay(),40*60000);
+ app.restartStreak=2;assert.equal(app.autoRestartDelay(),80*60000);
+ app.restartStreak=9;assert.equal(app.autoRestartDelay(),4*3600000);
+ app.restartStreak=0;
+ const t0=Date.now();app.engine.stop('internal_error',{phase:'unknown'});
+ const due=app.autoRestartAt(t0);assert.equal(await app.maybeAutoRestart(due+1),true);assert.equal(app.restartStreak,0);
+ app.engine.stop('internal_error',{phase:'unknown'});
+ const due2=app.autoRestartAt(due+2);assert.equal(await app.maybeAutoRestart(due2+1),true);
+ assert.equal(app.restartStreak,1,'stopp direkt efter omstart dubblar nästa väntan');
+});

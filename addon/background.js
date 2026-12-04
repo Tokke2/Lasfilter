@@ -578,10 +578,15 @@ App.faultSince=(now=Date.now())=>{
  const at=Number(e.failure?.at),seen=App.faultSeen.get(key);
  return Number.isFinite(at)&&at>0?Math.min(at,seen):seen;
 };
+/* Kommer samma slags stopp tillbaka direkt efter en omstart dubblas väntan:
+   20 min, 40 min, 80 min … högst 4 timmar. En timme utan stopp nollställer.
+   Då kan ett ihållande fel aldrig ge en tät slinga av stopp och omstarter. */
+App.restartStreak=0;App.lastAutoRestartAt=0;
+App.autoRestartDelay=()=>Math.min(4*3600000,App.autoRestartMs*2**Math.min(App.restartStreak,4));
 App.autoRestartAt=(now=Date.now())=>{
  const e=App.engine;if(!e?.fault)return null;
  if(['uncertain_move','invalid_storage'].includes(e.fault)||e.blocked())return null;
- return App.faultSince(now)+App.autoRestartMs;
+ return App.faultSince(now)+App.autoRestartDelay();
 };
 App.maybeAutoRestart=async(now=Date.now())=>{
  const e=App.engine,due=App.autoRestartAt(now);
@@ -593,12 +598,61 @@ App.maybeAutoRestart=async(now=Date.now())=>{
   const ok=await App.mutate(()=>e.autoRestart());
   if(!ok)return false;
   App.resolveErrorKind(oldFault);
+  App.restartStreak=App.lastAutoRestartAt&&now-App.lastAutoRestartAt<App.autoRestartDelay()+3600000?App.restartStreak+1:0;
+  App.lastAutoRestartAt=now;
   App.faultSeen.clear();App.reportedStop=null;App.changed();
   /* Ta igen det som missades medan motorn stod still. */
   if(e.enabled()&&e.config.rules.some(r=>r.enabled))App.autoSweep().catch(()=>{});
   return true;
  }catch{return false;}
  finally{App.autoRestarting=false;}
+};
+/* ── Självläkning ─────────────────────────────────────────────────────────
+   Körs från pulsen. Allt här är försiktigt: inget flyttas, inget gissas.
+   – en kontroll som hängt sig släpps (motorn),
+   – ett osäkert flyttförsök utreds via Message-ID efter 2, 5, 15, 30 och sedan
+     var 60:e minut; är alla försök kända hävs spärren av sig själv,
+   – pulsen har en egen vakt som startar om den om den skulle tystna. */
+App.healDelays=[2,5,15,30,60].map(m=>m*60000);
+App.healTries=0;App.healAt=0;App.healing=false;App.lastHeal=null;
+App.nextHealAt=(now=Date.now())=>{
+ const e=App.engine;
+ if(!e||e.untrustedWork!==undefined||['invalid_storage','storage_error'].includes(e.fault))return null;
+ if(e.fault!=='uncertain_move'&&!e.blocked?.())return null;
+ if(!App.healAt)App.healAt=(e.fault==='uncertain_move'?App.faultSince(now):now)+App.healDelays[0];
+ return App.healAt;
+};
+App.selfHeal=async(now=Date.now())=>{
+ const e=App.engine;if(!e)return null;
+ try{e.releaseStuck?.(now);}catch{}
+ const due=App.nextHealAt(now);
+ if(!due){App.healTries=0;App.healAt=0;return null;}
+ if(now<due||App.healing||e.inflight?.size||e.busy||e.sweeping||typeof e.healAttempted!=='function')return null;
+ App.healing=true;
+ try{
+  const result=await App.mutate(()=>e.healAttempted());
+  if(!result)return null;
+  App.lastHeal={at:now,...result};
+  if(!result.unresolved&&!e.blocked()&&e.fault!=='uncertain_move'){
+   App.healTries=0;App.healAt=0;App.resolveErrorKind('uncertain_move');App.faultSeen.clear();App.reportedStop=null;
+   if(e.enabled()&&e.config.rules.some(r=>r.enabled))App.autoSweep().catch(()=>{});
+  }else{
+   App.healTries++;App.healAt=now+App.healDelays[Math.min(App.healTries,App.healDelays.length-1)];
+  }
+  App.changed();
+  return result;
+ }catch{App.healTries++;App.healAt=now+App.healDelays[Math.min(App.healTries,App.healDelays.length-1)];return null;}
+ finally{App.healing=false;}
+};
+App.startPulseGuard=()=>{
+ clearInterval(App.pulseGuard);
+ App.pulseGuard=setInterval(()=>{
+  const now=Date.now();
+  if(App.lastTickAt&&now-App.lastTickAt>Math.max(App.pulseIdleMs*4,60000)){
+   App.log('debug',0,'sjalvlakning: pulsen hade stannat i '+Math.round((now-App.lastTickAt)/1000)+' s och startades om');
+   App.lastTickAt=now;App.schedulePulse();
+  }
+ },60000);
 };
 App.pulseBusyMs=2000;App.pulseIdleMs=15000;
 App.schedulePulse=()=>{
@@ -608,12 +662,19 @@ App.schedulePulse=()=>{
  App.timer=setTimeout(()=>App.pulse(),busy?App.pulseBusyMs:App.pulseIdleMs);
 };
 App.pulse=()=>{
+ /* Ett undantag i en enskild del får aldrig tysta pulsen: nästa puls bokas alltid. */
+ try{App.pulseBody();}
+ catch(error){App.log('debug',0,'puls_fel '+(error?.name||'Error')+' - pulsen fortsatter');}
+ finally{App.schedulePulse();}
+};
+App.pulseBody=()=>{
  const now=Date.now(),gap=App.lastTickAt?now-App.lastTickAt:0;
  App.lastTickAt=now;App.refreshReaderPause();
  /* Ett glapp på över två minuter betyder att datorn sovit eller att Thunderbird stått still.
     Har svepet hunnit bli försenat tar vi igen det direkt i stället för att vänta på timern. */
  if(gap>120000&&App.sweepOverdue(now))App.autoSweep().catch(()=>{});
  App.maybeAutoRestart(now).catch(()=>{});
+ App.selfHeal(now).catch(()=>{});
  App.engine?.tick().catch(()=>App.fail('internal_error'));
  /* Cache-rensningen behöver inte frågas varannan sekund – en gång i minuten
     räcker, och då är klockan ändå billig att läsa. */
@@ -631,7 +692,6 @@ App.pulse=()=>{
  }
  /* En nedladdad version som väntar på att inget ska pågå. */
  App.applyPendingUpdate().catch(()=>{});
- App.schedulePulse();
 };
 App.changedEveryMs=250;
 App.changed=()=>{
@@ -1101,7 +1161,7 @@ App.snapshot=()=>{
  const e=App.engine;
  return {config:e.config,prefs:App.prefs,readerPause:App.readerPauseState(),stats:e.stats,queued:e.pending.size,blocked:e.blocked(),inflight:e.inflight.size,
    health:e.healthState?.()||{global:null,holds:[]},fault:e.fault,lastCheck:e.lastCheck,moveMode:e.config.moveMode,hourly:e.config.hourly,sweepMinutes:e.config.sweepMinutes,newInboxDirect:e.config.newInboxDirect,openWindow:e.config.openWindow,
-   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),display:e.displayState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
+   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),healAt:App.nextHealAt(),lastHeal:App.lastHeal,display:e.displayState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
    enabledRules:e.config.rules.filter(r=>r.enabled).length,installType:App.selfInfo.installType,paths:App.paths,
    backups:App.backups.map((x,i)=>({index:i,time:x.time,count:x.config.rules.length})),
    /* Provkörning och inlärda förslag följer med i statusen så att gränssnittet
@@ -1505,7 +1565,7 @@ App.ready=(async()=>{
    tabbarnas adresser är dolda utan behörigheten "tabs", och den lägger vi inte till.
    I stället bär varje ärende från en sida med sig sin version (uiBuild), och
    App.reloadStaleUi laddar om den som inte matchar den här versionen. */
- App.schedulePulse();App.scheduleSweep();
+ App.schedulePulse();App.startPulseGuard();App.scheduleSweep();
  if(App.engine.pending.size)App.kick();
  App.lastTickAt=Date.now();App.startedAt=Date.now();
  /* Ett svep vid varje start när bevakningen är på: direkt (800 ms) om svepet är på tiden

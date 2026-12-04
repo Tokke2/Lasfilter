@@ -642,6 +642,7 @@ const I18N={
   sweepChecking:'Kontrollerar…',
   noticeStoppedPrefix:'STOPPAD: ',
   noticeStoppedSuffix:' Inga fler automatiska försök görs innan problemet är åtgärdat.',
+  noticeSelfHeal:' SortBro kontrollerar själv var mejlet hamnade kl. {time} och häver spärren om svaret är säkert. Du kan också kontrollera själv och välja Rensa spärr och fortsätt.',
   noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
   noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}.',
   displayRetry:'Försök igen nu',
@@ -1560,6 +1561,7 @@ const I18N={
   sweepChecking:'Scanning…',
   noticeStoppedPrefix:'STOPPED: ',
   noticeStoppedSuffix:' No further automatic attempts will run until the issue is resolved.',
+  noticeSelfHeal:' SortBro will check where the message ended up at {time} and lift the lock if the answer is certain. You can also check yourself and choose Clear block and continue.',
   noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
   noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}.',
   displayRetry:'Try again now',
@@ -2527,7 +2529,8 @@ function renderStatus(next){
  const notice=$('notice'),displayRetry=$('displayRetry'),displayWait=state.display||{};
  if(state.fault){
   notice.hidden=false;notice.className='notice error';
-  notice.textContent=T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',new Date(state.autoRestartAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})):T('noticeStoppedSuffix'));
+  const clock=t=>new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});
+  notice.textContent=T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',clock(state.autoRestartAt)):state.healAt?T('noticeSelfHeal').replace('{time}',clock(state.healAt)):T('noticeStoppedSuffix'));
   if(displayRetry)displayRetry.hidden=true;
  }else if(displayWait.waiting){
   notice.hidden=false;notice.className='notice waiting';

@@ -185,7 +185,7 @@ test('uppdateringsadressen följer senaste release så att en installerad kopia 
 test('arbetsflödet uppdaterar även bryggreleasen v1.0.0',()=>{
  const text=fs.readFileSync(path.join(ROOT,'.github','workflows','release-assets.yml'),'utf8');
  assert.match(text,/BRIDGE_TAG:\s*v1\.0\.0/,'bryggreleasen ska vara v1.0.0');
- assert.match(text,/upload "\$BRIDGE_TAG"/,'filerna ska laddas upp även dit');
+ assert.match(text,/publish "\$BRIDGE_TAG"/,'filerna ska laddas upp även dit');
 });
 
 test('versionen höjs när filerna ändras – annars uppdaterar Thunderbird aldrig',()=>{
@@ -500,15 +500,13 @@ test('releasen får sina filer automatiskt när taggen flyttas',()=>{
  const wf=path.join(ROOT,'.github','workflows','release-assets.yml');
  assert.ok(fs.existsSync(wf),'arbetsflödet som lägger filerna på releasen saknas');
  const text=fs.readFileSync(wf,'utf8');
- /* Tre filer på release-sidan, inte fler. Två av dem måste ligga löst:
-    Thunderbird hämtar updates.json och XPI:n över HTTP och adressen till
-    updates.json sitter inbakad i installerade kopior. Resten åker med i
-    zippen. */
- assert.ok(text.includes('SortBro-Thunderbird.xpi'),'arbetsflödet måste ladda upp XPI:n löst');
- assert.ok(text.includes('updates.json'),'arbetsflödet måste ladda upp updates.json löst');
- assert.match(text,/tools\/package_zip\.sh/,'arbetsflödet måste bygga zippen');
- assert.equal(/^\s+SortBro-Thunderbird\.xpi\.sha256 \\$/m.test(text),false,'kontrollsumman ska ligga i zippen, inte lös');
- assert.equal(/^\s+Uppdatera-SortBro\.bat \\$/m.test(text),false,'skriptet ska ligga i zippen, inte lös');
+ /* Från 1.0.48 ligger alla filer löst på release-sidan (användarens krav):
+    XPI, kontrollsumma, updates.json, Windows-skripten, handboken, zippen och
+    SHA256SUMS.txt. tools/release_files.sh samlar dem och bygger zippen. */
+ const files=fs.readFileSync(path.join(ROOT,'tools','release_files.sh'),'utf8');
+ assert.match(text,/tools\/release_files\.sh/,'arbetsflödet måste samla alla releasefiler');
+ assert.match(files,/tools\/package_zip\.sh/,'zippen byggs i samma steg');
+ for(const f of ['SortBro-Thunderbird.xpi','SortBro-Thunderbird.xpi.sha256','updates.json','Uppdatera-SortBro.bat','LAS-MIG.md'])assert.ok(files.includes(f),f+' ska ligga löst på releasen');
  assert.match(text,/gh api -X DELETE/,'gamla lösplock ska städas bort från releasen');
  assert.match(text,/tags:/,'ska köras när en tagg flyttas');
  assert.match(text,/contents:\s*write/,'behöver skrivrättighet till releasen');

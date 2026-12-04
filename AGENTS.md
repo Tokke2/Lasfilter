@@ -23,6 +23,10 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - Verifiera efter publicering: CI grön, release inte draft/prerelease, `latest` rätt, XPI-hash och `updates.json`-hash identiska på båda releaserna.
 - Appens updater jämför versionsnummer och filhash. En ändrad fil utan höjd version får aldrig släppas.
 - Ingen release utan gröna tester. Ingen release från `main`. Ingen release via PR.
+- **Release-sidan (2026-12, 1.0.48):** varje release har alla nio filer löst (XPI, `.sha256`, `updates.json`, `Uppdatera-SortBro.bat`, `SortBro-Uppdatera-Tyst.vbs`, `Schemalagg-SortBro-00.bat`, `LAS-MIG.md`, `SortBro-<version>.zip`, `SHA256SUMS.txt`) och en releasetext från `tools/release_notes.py`. Ersätter den tidigare regeln om tre filer.
+- Bara den senaste versionen och bryggan `v1.0.0` ligger kvar som releaser; arbetsflödet städar resten. **Taggar tas aldrig bort.**
+- `LAS-MIG.md` måste ha avsnittet `## Nyheter i <version>` innan `ship.sh` körs, annars avbryts releasen.
+- GitHub-verktyg i arbetsflöden låses till exakta commit-SHA. Nya rättigheter i manifestet kräver att listan i `tools/verify_release.py` ändras med avsikt.
 
 ## 3. Uppdatering och omstart
 
@@ -72,6 +76,13 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - Profilflik, projektkontroll och liknande byggs **endast** om appen faktiskt har profiler/projekt. SortBro har det inte; lägg inte in tomma platshållare.
 - Terminalfönster, fönsterstorlek och start-minimerat gäller bara de startvägar som appen faktiskt har. Thunderbird-tillägget startar inget eget terminalfönster.
 - Ta inte bort eller byt namn på lagrad data, regler eller flyttjournal utan migrering och tester.
+
+## 7b. Självläkning
+
+- Självläkning får aldrig gissa. Ett osäkert flyttförsök hävs automatiskt bara när Message-ID-sökningen ger exakt ett mejl på ett ställe och inget på det andra.
+- Oläsbar lagring (`invalid_storage`) och lagringsfel läks aldrig automatiskt.
+- En startad flytt (`inflight`) får aldrig släppas av en vakt. Hängande kontroller släpps med ny epok så att den gamla inte kan flytta något.
+- Automatiska omstarter har växande väntetid, så att ett ihållande fel aldrig ger en tät slinga.
 
 ## 8. Förslagslistor
 

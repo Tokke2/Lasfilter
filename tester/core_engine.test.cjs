@@ -1610,3 +1610,73 @@ test('disabled Fortnox remains disabled in sweep and incoming mail',async()=>{
  assert.equal(await f.e.enqueue(msg()),false);await f.e.tick();
  assert.equal(f.api.calls.length,0);assert.equal(f.e.config.rules[0].enabled,false);
 });
+
+/* ── Självläkning (1.0.48) ─────────────────────────────────────────────── */
+test('självläkning: osäker flytt där mejlet ligger kvar i källan hävs utan ny flytt',async()=>{
+ const f=fixture({noAck:true});await f.ready();
+ assert.equal(f.e.fault,'uncertain_move');assert.equal(f.e.blocked(),1);assert.equal(f.api.calls.length,1);
+ const r=await f.e.healAttempted();
+ assert.deepEqual(r,{confirmed:0,notMoved:1,unresolved:0});
+ assert.equal(f.e.fault,'');assert.equal(f.e.blocked(),0);assert.equal(f.e.failure,null);
+ /* Inte samma mejl igen i denna session. */
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();f.advance();await f.e.tick();assert.equal(f.api.calls.length,1);
+ assert(f.logs.some(x=>/sparren for osaker flytt havdes automatiskt/.test(x?.data?.detail||'')));
+});
+test('självläkning: flytt som blev klar utan kvitto bekräftas i efterhand',async()=>{
+ const f=fixture({noAck:true});await f.ready();
+ const m=f.messages.get(1);f.messages.delete(1);f.messages.set(2001,{...m,id:2001,folder:{id:'archive',accountId:'a'}});
+ const r=await f.e.healAttempted();
+ assert.deepEqual(r,{confirmed:1,notMoved:0,unresolved:0});
+ assert.equal(f.e.fault,'');assert.equal(f.e.stats.moved,1);assert.equal(f.e.blocked(),0);
+ assert.equal(f.saved.at(-1).length,0,'journalen är tom efter bekräftelsen');
+});
+test('självläkning: kopia i både källa och mål förblir spärrad',async()=>{
+ const f=fixture({noAck:true});await f.ready();
+ const m=f.messages.get(1);f.messages.set(2001,{...m,id:2001,folder:{id:'archive',accountId:'a'}});
+ const r=await f.e.healAttempted();
+ assert.deepEqual(r,{confirmed:0,notMoved:0,unresolved:1});
+ assert.equal(f.e.fault,'uncertain_move');assert.equal(f.e.blocked(),1);
+});
+test('självläkning: mejl som inte går att hitta eller sökfel ger ingen gissning',async()=>{
+ for(const variant of ['gone','error','paged']){
+  const f=fixture({noAck:true});await f.ready();
+  if(variant==='gone')f.messages.delete(1);
+  if(variant==='error')f.api.messages.query=async()=>{throw Error('offline');};
+  if(variant==='paged')f.api.messages.query=async()=>({id:'list-1',messages:[]});
+  const r=await f.e.healAttempted();
+  assert.equal(r.unresolved,1,variant);assert.equal(f.e.fault,'uncertain_move',variant);assert.equal(f.e.blocked(),1,variant);
+ }
+});
+test('självläkning: annan storlek i källan räknas inte som samma mejl',async()=>{
+ const f=fixture({noAck:true});await f.ready();
+ f.messages.get(1).size=999;
+ assert.equal((await f.e.healAttempted()).unresolved,1);assert.equal(f.e.fault,'uncertain_move');
+});
+test('självläkning: utreder aldrig under pågående arbete eller med trasig lagring',async()=>{
+ const f=fixture({noAck:true});await f.ready();
+ f.e.busy=true;assert.equal(await f.e.healAttempted(),null);f.e.busy=false;
+ f.e.sweeping=1;assert.equal(await f.e.healAttempted(),null);f.e.sweeping=0;
+ f.e.inflight.set(99,{});assert.equal(await f.e.healAttempted(),null);f.e.inflight.clear();
+ f.e.untrustedWork={};assert.equal(await f.e.healAttempted(),null);f.e.untrustedWork=undefined;
+ f.e.fault='storage_error';assert.equal(await f.e.healAttempted(),null);
+ assert.equal(f.e.blocked(),1);
+});
+test('självläkning: hängande kontroll släpps efter tre minuter, men aldrig en startad flytt',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1e9;let release;
+ f.api.tabs.query=()=>new Promise(r=>{release=r;});
+ await f.e.enqueue(f.messages.get(1));
+ const hung=f.e.tick();await new Promise(r=>setImmediate(r));
+ assert.equal(f.e.busy,true);
+ assert.equal(f.e.releaseStuck(),false,'för tidigt');
+ f.advance(181000);
+ f.e.inflight.set(5,{});assert.equal(f.e.releaseStuck(),false,'startad flytt rörs inte');f.e.inflight.clear();
+ const epoch=f.e.epoch;
+ assert.equal(f.e.releaseStuck(),true);assert.equal(f.e.busy,false);assert(f.e.epoch>epoch);
+ assert(f.logs.some(x=>/kontroll hade hangt sig/.test(x?.data?.detail||'')));
+ /* En ny kontroll tar över; den gamla får inte nollställa den när den vaknar. */
+ let releaseFresh;f.api.tabs.query=()=>new Promise(r=>{releaseFresh=r;});
+ const fresh=f.e.tick();await new Promise(r=>setImmediate(r));assert.equal(f.e.busy,true);
+ release([]);await hung;assert.equal(f.e.busy,true,'den gamla kontrollen släpper inte den nya');
+ assert.equal(f.api.calls.length,0,'den gamla kontrollen flyttar ingenting');
+ f.e.config.paused=true;releaseFresh([]);await fresh;assert.equal(f.e.busy,false);
+});

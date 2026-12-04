@@ -1,96 +1,113 @@
 name: Release assets
 
-# Lägger filerna på releasen, så att Thunderbird kan uppdatera från
-# /releases/latest/download/... utan att någon laddar upp något för hand.
+# Bygger och publicerar en release när en v*-tagg pushas (tools/ship.sh gör det).
 #
-# Tre filer, inte fler: updates.json och SortBro-Thunderbird.xpi måste ligga
-# löst eftersom Thunderbird hämtar dem över HTTP och adressen till updates.json
-# redan sitter inbakad i installerade kopior. Resten – kontrollsumman,
-# Uppdatera-SortBro.bat och handboken – ligger i SortBro-<version>.zip.
+# Varje release får alla filer löst på sidan (XPI, kontrollsumma, updates.json,
+# Windows-skripten, handboken, hela zippen och SHA256SUMS.txt) och en releasetext
+# med nyheter, installation och kontrollsummor (tools/release_notes.py).
 #
 # Två releaser får filerna:
-#   1. releasen för den tagg som just pushades (v1.0.1, v1.0.2 …),
-#   2. bryggan v1.0.0 – den release som redan installerade kopior pekar på.
-#      Utan den skulle en installation av 1.0.0 aldrig se en nyare version.
+#   1. releasen för taggen som just pushades,
+#   2. bryggan v1.0.0 – installationer av 1.0.0 hämtar updates.json därifrån.
+#
+# Release-sidan hålls städad: bara den senaste versionen och bryggan ligger kvar
+# som releaser. Äldre versioner finns kvar som git-taggar och kan byggas om.
+#
+# Säkerhet: verktygen är låsta till exakta commit-SHA, rättigheterna är minsta
+# möjliga, taggen måste stämma med manifestets version och allt kontrolleras igen
+# genom att filerna hämtas tillbaka från GitHub efter publicering.
 on:
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   BRIDGE_TAG: v1.0.0
+  KEEP_RELEASES: '1'
 
 jobs:
   upload:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
+      - name: Taggen måste stämma med versionen
+        run: |
+          set -e
+          version=$(python3 -c "import json;print(json.load(open('addon/manifest.json'))['version'])")
+          echo "tagg $GITHUB_REF_NAME, manifest $version"
+          if [ "$GITHUB_REF_NAME" != "$BRIDGE_TAG" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::taggen $GITHUB_REF_NAME stämmer inte med manifestets version $version"; exit 1
+          fi
+
       - name: Kör tester före publicering
         run: |
-          npm ci --prefix tester
+          npm ci --prefix tester --ignore-scripts
           node --test tester/*.test.cjs
           node tester/dom_check.cjs
 
       - name: Kontrollera att version, hash och adresser hör ihop
         run: python3 tools/verify_release.py
 
-      - name: Lägg filerna på releasen
+      - name: Samla filerna och skriv releasetexten
+        run: |
+          set -e
+          DIR=$(tools/release_files.sh | tail -1)
+          echo "DIR=$DIR" >> "$GITHUB_ENV"
+          python3 tools/release_notes.py "$DIR" > notes.md
+          python3 tools/release_notes.py "$DIR" --bridge > bridge.md
+          ls -l "$DIR"
+
+      - name: Lägg filerna på releasen och bryggan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           set -e
-          ZIP=$(tools/package_zip.sh | tail -1)
-          echo "zip: $ZIP"
-          # Två filer måste ligga löst på release-sidan: Thunderbird hämtar dem
-          # över HTTP och kan inte packa upp något, och adressen till
-          # updates.json är inbakad i varje redan installerad kopia. Resten åker
-          # med i zippen, så sidan har tre filer i stället för fyra lösplock.
-          KEEP="SortBro-Thunderbird.xpi updates.json $(basename "$ZIP")"
-          upload() {
-            tag="$1"
-            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-                --title "SortBro $tag" --notes "Se LAS-MIG.md i repot."
+          repo="$GITHUB_REPOSITORY"
+          KEEP=" $(cd "$DIR" && ls | tr '\n' ' ') "
+          publish() {
+            tag="$1" notes="$2" title="$3"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release edit "$tag" --repo "$repo" --title "$title" --notes-file "$notes"
+            else
+              gh release create "$tag" --repo "$repo" --verify-tag --title "$title" --notes-file "$notes"
             fi
-            gh release upload "$tag" \
-              SortBro-Thunderbird.xpi \
-              updates.json \
-              "$ZIP" \
-              --clobber --repo "$GITHUB_REPOSITORY"
-            # Det som låg löst i äldre releaser städas bort, så att varje
-            # release alltid innehåller samma tre filer.
-            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-              --jq '.assets[] | "\(.id) \(.name)"' |
+            gh release upload "$tag" "$DIR"/* --clobber --repo "$repo"
+            # Filer som inte hör till den här versionen (t.ex. en gammal zip) tas bort.
+            gh api "repos/$repo/releases/tags/$tag" --jq '.assets[] | "\(.id) \(.name)"' |
             while read -r id name; do
-              case " $KEEP " in
+              case "$KEEP" in
                 *" $name "*) ;;
-                *) gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id" >/dev/null 2>&1 \
-                     && echo "  tog bort $name" \
-                     || echo "  kunde inte ta bort $name" ;;
+                *) gh api -X DELETE "repos/$repo/releases/assets/$id" >/dev/null && echo "  $tag: tog bort $name" ;;
               esac
             done
           }
-          upload "$TAG"
-          if [ "$TAG" != "$BRIDGE_TAG" ]; then upload "$BRIDGE_TAG"; fi
-          for tag in "$TAG" "$BRIDGE_TAG"; do
-            echo "== $tag =="
-            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
-              --jq '.assets[] | "\(.name) \(.size) \(.digest)"'
-          done
+          if [ "$TAG" = "$BRIDGE_TAG" ]; then
+            publish "$BRIDGE_TAG" bridge.md "SortBro – brygga för 1.0.0 (använd senaste versionen)"
+          else
+            publish "$TAG" notes.md "SortBro $TAG"
+            publish "$BRIDGE_TAG" bridge.md "SortBro – brygga för 1.0.0 (använd senaste versionen)"
+          fi
 
-      # En tagg som flyttats (samma version, ny commit) gör att GitHub lägger
-      # releasen som utkast, och då slutar releases/latest att följa den nya
-      # versionen. Publicera den igen och peka "latest" hit. Två anrop: GitHub
-      # struntar i make_latest om samma anrop också ändrar draft.
+      # En flyttad tagg kan göra releasen till utkast; då slutar releases/latest
+      # att följa den. Publicera och peka "latest" hit (två anrop, GitHub struntar
+      # i make_latest om samma anrop också ändrar draft).
       - name: Publicera releasen och gör den till senaste
         if: github.ref_name != env.BRIDGE_TAG
         env:
@@ -98,11 +115,45 @@ jobs:
         run: |
           set -e
           repo="$GITHUB_REPOSITORY"
-          # PATCH går bara mot release-id, inte mot /releases/tags/<tagg> (404).
           id=$(gh api "repos/$repo/releases/tags/$GITHUB_REF_NAME" --jq .id)
-          gh api -X PATCH "repos/$repo/releases/$id" -f draft=false >/dev/null
-          gh api -X PATCH "repos/$repo/releases/$id" -f make_latest=true \
-            --jq '.tag_name + " ar publicerad och senaste"'
+          gh api -X PATCH "repos/$repo/releases/$id" -f draft=false -F prerelease=false >/dev/null
+          gh api -X PATCH "repos/$repo/releases/$id" -f make_latest=true --jq '.tag_name + " är publicerad och senaste"'
           latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
-          echo "releases/latest pekar pa $latest"
           test "$latest" = "$GITHUB_REF_NAME"
+
+      - name: Kontrollera det publicerade mot det byggda
+        if: github.ref_name != env.BRIDGE_TAG
+        run: |
+          set -e
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          mkdir -p /tmp/check && cd /tmp/check
+          for url in "$base/latest/download" "$base/download/$BRIDGE_TAG"; do
+            for f in SortBro-Thunderbird.xpi updates.json SHA256SUMS.txt; do
+              # GitHubs nedladdningar kan släpa några sekunder efter uppladdningen.
+              ok=0
+              for i in 1 2 3 4 5 6 7 8 9 10; do
+                if curl -fsSL -o "$f" "$url/$f" && cmp -s "$f" "$GITHUB_WORKSPACE/$DIR/$f"; then ok=1; break; fi
+                sleep 6
+              done
+              [ "$ok" = 1 ] || { echo "::error::$url/$f skiljer sig från det byggda"; exit 1; }
+            done
+            sha256sum -c --ignore-missing --quiet SHA256SUMS.txt
+            echo "OK $url"
+          done
+
+      # Städning: bara de KEEP_RELEASES senaste versionerna och bryggan ligger kvar
+      # som releaser. Taggarna tas aldrig bort, så varje version kan byggas om.
+      - name: Städa release-sidan
+        if: github.ref_name != env.BRIDGE_TAG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' |
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$BRIDGE_TAG" | sort -V -r |
+          tail -n +"$((KEEP_RELEASES + 1))" |
+          while read -r tag; do
+            gh release delete "$tag" --repo "$repo" --yes && echo "  tog bort releasen $tag (taggen finns kvar)"
+          done
+          gh release list --repo "$repo" --limit 20

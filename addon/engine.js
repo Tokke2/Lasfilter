@@ -468,6 +468,14 @@ class Engine {
       stället för att öppna ett id som redan lämnat källmappen (tom ruta). */
    Promise.resolve(this.hooks.notify?.(Number.isSafeInteger(after?.id)?after.id:null,op.record.ruleId,op.record.target||'',op.record.headerMessageId||'',op.record.source||'',op.record.date,op.record.fromSweep===true)).catch(()=>this.log('error',0,'oppna_mejl_misslyckades'));
   }
+  /* Flytta först, visa sedan: alla mejl som regeln flyttat (lästa som olästa)
+     visas i SortBros läsfönster, ett i taget. Anropet görs direkt så att nästa
+     kontroll ser att ett fönster är på väg. */
+  const rule=this.config.rules.find(r=>r.id===op.record.ruleId);
+  if(rule?.readAfterMove===true&&!this.config.dryRun){
+   try{Promise.resolve(this.hooks.readAfter?.({ruleId:op.record.ruleId,targetFolderId:after?.folder?.id||op.record.target||'',sourceFolderId:op.record.source||'',headerMessageId:op.record.headerMessageId||'',date:op.record.date})).catch(()=>this.log('error',0,'lasfonster_efter_flytt_misslyckades'));}
+   catch{this.log('error',0,'lasfonster_efter_flytt_misslyckades');}
+  }
   op.resolve(true);await this.persist({phase:'journal_confirmation',called:true});this.change();return true;
  }
  async verifyMoved(job,op){
@@ -853,7 +861,11 @@ class Engine {
    // A window opened by SortBro protects its message even if another rule would
    // otherwise move it directly. Unknown tab state is not evidence of closure.
    if(await this.hooks.windowOpen?.(m)){job.waitingWindow=true;job.hiddenSince=null;return;}
-   const before=job.record.unread&&rule.openTiming==='before'&&(rule.unreadAction==='window'||((rule.unreadAction||'default')==='default'&&this.config.openWindow!==false));
+   /* Flytta först, visa sedan: nästa mejl från en sådan regel väntar tills
+      läsfönstret för det förra är stängt – ett fönster åt gången, som Före. */
+   const readAfter=rule.readAfterMove===true&&!this.config.dryRun&&!this.trialActive(rule);
+   if(readAfter&&await this.hooks.afterBusy?.()){job.waitingWindow=true;job.hiddenSince=null;return;}
+   const before=!readAfter&&job.record.unread&&rule.openTiming==='before'&&(rule.unreadAction==='window'||((rule.unreadAction||'default')==='default'&&this.config.openWindow!==false));
    if(before&&this.trialActive(rule)){await this.dropId(job.id);return;}
    if(before&&!this.config.dryRun){
     if(!job.record.openedBefore){job.record.openedBefore=true;job.hiddenSince=null;phase='journal_before';await this.persist();}

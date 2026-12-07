@@ -108,6 +108,9 @@ const I18N={
   openTimingBefore:"Före flytten – vänta tills fönstret stängs",
   openTimingHelp:"Före: hämtar mejltexten och visar ett mejl i taget i SortBros säkra textfönster. Originalet ligger kvar i källmappen. Flytten väntar tills fönstret är stängt och mejlet inte längre visas i någon annan flik. Mejlet ändras inte av textvisningen. Efter: öppnar först när rätt mejl har verifierats i målmappen. Ett fönster som inte visar rätt mejl stängs.",
   summaryOpenTiming:"Fönster: {timing}.",
+  ruleReadAfterLabel:"Flytta först – visa sedan varje mejl i läsfönstret",
+  ruleReadAfterHelp:"Gäller alla mejl som regeln flyttar, lästa som olästa. Mejlet flyttas och visas sedan i SortBros läsfönster, ett i taget. Nästa mejl flyttas när du stänger fönstret.",
+  summaryReadAfter:"Flyttar först och visar sedan varje mejl i läsfönstret, ett i taget.",
   senderTitle:"Regel från avsändaren",
   senderHelp:"Välj en befintlig regel eller öppna ett nytt utkast. Målmappen visas vid varje regel.",
   senderType:"Vad ska läggas till?",
@@ -1041,6 +1044,9 @@ const I18N={
   openTimingBefore:"Before moving – wait until the window closes",
   openTimingHelp:"Before: fetches the message body and displays one message at a time in SortBro’s safe text window. The original stays in the source folder. The move waits until the window is closed and no other tab displays the message. The text view does not change the message. After: opens only once the correct message is verified in the destination. A window that fails to display the correct message is closed.",
   summaryOpenTiming:"Window: {timing}.",
+  ruleReadAfterLabel:"Move first – then show each message in the reading window",
+  ruleReadAfterHelp:"Applies to every message this rule moves, read or unread. The message is moved and then shown in SortBro’s reading window, one at a time. The next message moves when you close the window.",
+  summaryReadAfter:"Moves first, then shows each message in the reading window, one at a time.",
   senderTitle:"Rule from sender",
   senderHelp:"Choose an existing rule or open a new draft. Each rule shows its destination folder.",
   senderType:"What should be added?",
@@ -1922,7 +1928,7 @@ function updateReadPolicy(){
     död ruta som ser ut som en inställning som inte gör något. */
  const movesUnread=$('ruleMoveUnread')?.checked===true;
  if($('ruleOpenWindow'))$('ruleOpenWindow').disabled=!movesUnread;
- if($('ruleOpenTiming'))$('ruleOpenTiming').disabled=!movesUnread||!$('ruleOpenWindow').checked;
+ if($('ruleOpenTiming'))$('ruleOpenTiming').disabled=!movesUnread||!$('ruleOpenWindow').checked||$('ruleReadAfter')?.checked===true;
  if($('unreadChoiceNote'))$('unreadChoiceNote').classList.toggle('muted-out',!movesUnread);
  const map={
   default:['policyDefaultTitle','policyDefaultBody'],
@@ -2300,6 +2306,7 @@ function applyTemplate(key){
  if($('ruleReadFilter'))$('ruleReadFilter').value=template.readFilter||(($('quickMoveUnread')&&!$('quickMoveUnread').checked)?'read':'both');
  if($('ruleUnreadAction'))$('ruleUnreadAction').value=($('quickOpenWindow')&&$('quickOpenWindow').checked)?'window':'keep';
  if($('ruleYearFolders'))$('ruleYearFolders').checked=template.yearFolders===true;
+ if($('ruleReadAfter'))$('ruleReadAfter').checked=false;
  $('ruleOpenTiming').value='before';
  if(!$('source')?.value){const first=accounts()[0];if(first)accountOptions(first.id);}
  const auto=folders.find(f=>{const n=C.norm((f.name||'')+' '+(f.label||''));return template.hints.some(h=>n.includes(C.norm(h)));});
@@ -3046,6 +3053,7 @@ function updateRuleExplanation(){
  line(explanationText('summaryTiming',{mode:$('ruleReadFilter').selectedOptions[0]?.textContent||''}));
  line(explanationText('summaryUnread',{action:$('ruleUnreadAction').selectedOptions[0]?.textContent||''}));
  if(!$('ruleOpenTiming').disabled)line(explanationText('summaryOpenTiming',{timing:$('ruleOpenTiming').selectedOptions[0]?.textContent||''}));
+ if($('ruleReadAfter')?.checked)line(T('summaryReadAfter'));
  if($('ruleYearFolders').checked)line(T('summaryYear'));
  if($('branches').children.length){
   line(T('summaryBranches'));
@@ -3124,7 +3132,7 @@ function addCondition(c={field:'domain',op:'equals',value:''}){
  const join=el('span','condition-join');join.setAttribute('aria-hidden','true');
  row.append(field,op,value,remove,join);$('conditions').append(row);updateRuleExplanation();
 }
-function draft(){const sourceAccounts=selectedSourceAccounts(),accountId=sourceAccounts[0]||'',old=state.config.rules.find(r=>r.id===selectedId),anchor=(old?.sourceAccount===accountId&&folders.some(f=>f.id===old.source)?old.source:folders.find(f=>f.accountId===accountId)?.id)||'';return C.validateRule({id:selectedId||crypto.randomUUID(),name:$('ruleName').value,enabled:$('enabled').checked,source:anchor,sourceAccount:accountId,sourceAccounts,scope:'account',target:$('target').value,match:$('match').value,readFilter:$('ruleReadFilter')?.value||'default',unreadAction:$('ruleUnreadAction')?.value||'default',openTiming:$('ruleOpenTiming').value,yearFolders:$('ruleYearFolders')?.checked===true,
+function draft(){const sourceAccounts=selectedSourceAccounts(),accountId=sourceAccounts[0]||'',old=state.config.rules.find(r=>r.id===selectedId),anchor=(old?.sourceAccount===accountId&&folders.some(f=>f.id===old.source)?old.source:folders.find(f=>f.accountId===accountId)?.id)||'';return C.validateRule({id:selectedId||crypto.randomUUID(),name:$('ruleName').value,enabled:$('enabled').checked,source:anchor,sourceAccount:accountId,sourceAccounts,scope:'account',target:$('target').value,match:$('match').value,readFilter:$('ruleReadFilter')?.value||'default',unreadAction:$('ruleUnreadAction')?.value||'default',openTiming:$('ruleOpenTiming').value,readAfterMove:$('ruleReadAfter')?.checked===true,yearFolders:$('ruleYearFolders')?.checked===true,
   trialUntil:$('ruleTrial')?.checked===true?(old?.trialUntil&&old.trialUntil>Date.now()?old.trialUntil:Date.now()+C.LIMITS.trialDays*86400000):0,
  conditions:[...$('conditions').children].map(row=>({field:row.children[0].value,op:row.children[1].value,value:row.children[2].value})),
  branches:[...$('branches').children].map(row=>({condition:{field:row.children[0].value,op:row.children[1].value,value:row.children[2].value},target:row.querySelector('.folder-choice').value}))});}
@@ -3138,6 +3146,7 @@ function loadRule(id='',presetAccount='',{openEditor=true}={}){
  if($('ruleUnreadAction'))$('ruleUnreadAction').value=rule?.unreadAction||'default';
  $('ruleOpenTiming').value=rule?(rule.openTiming||'after'):'before';
  if($('ruleYearFolders'))$('ruleYearFolders').checked=rule?.yearFolders===true;
+ if($('ruleReadAfter'))$('ruleReadAfter').checked=rule?.readAfterMove===true;
  setTrialFields(rule);
  updateReadPolicy();
  const ruleAccount=rule?(rule.sourceAccount||folders.find(f=>f.id===rule.source)?.accountId||''):(presetAccount||accounts()[0]?.id||'');
@@ -3415,6 +3424,7 @@ handle('ruleOpenWindow','change',()=>{
 handle('ruleReadFilter','change',()=>{dirty=true;updateReadPolicy();});
 handle('ruleUnreadAction','change',()=>{dirty=true;updateReadPolicy();});
 handle('ruleOpenTiming','change',()=>{dirty=true;updateRuleExplanation();});
+handle('ruleReadAfter','change',()=>{dirty=true;updateReadPolicy();updateRuleExplanation();});
 handle('addCondition','click',()=>{addCondition({field:'subject',op:'contains',value:''});dirty=true;});
 /* + Importera domäner/adresser: en lista blir flera villkor i regeln som redigeras. */
 function importIntoEditor(){

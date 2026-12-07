@@ -268,6 +268,18 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  el('ruleOpenWindow').checked=false;fire(el('ruleOpenWindow'),'change');check(el('ruleOpenTiming').disabled&&el('ruleOpenTiming').value==='before','avstängt fönster inaktiverar tidsvalet utan att kasta det');
  el('ruleOpenWindow').checked=true;fire(el('ruleOpenWindow'),'change');check(!el('ruleOpenTiming').disabled&&el('ruleOpenTiming').value==='before','återaktivering behåller det tidigare valet');
  el('newRule').click();check(el('ruleOpenTiming').value==='before','ny regel väljer Före för säker visning innan flytt');
+ /* 1.0.55: Flytta först, visa sedan i läsfönstret – eget kryss per regel. */
+ w.loadRule(timingId);
+ check(!!el('ruleReadAfter')&&!el('ruleReadAfter').checked,'flytta först är av för befintliga regler');
+ el('ruleReadAfter').checked=true;fire(el('ruleReadAfter'),'change');
+ check(w.eval('draft().readAfterMove')===true&&w.eval('dirty'),'flytta först hamnar i det osparade utkastet');
+ check(el('ruleOpenTiming').disabled,'tidsvalet inaktiveras när flytta först är ikryssat');
+ check(txt('ruleSummaryBody').includes('Flyttar först'),'sammanfattningen förklarar flytta först');
+ w.eval('applyLanguage("en")');check(doc.querySelector('[data-i18n="ruleReadAfterLabel"]').textContent.includes('Move first'),'kryssrutan översätts');w.eval('applyLanguage("sv")');
+ el('save').click();await until(()=>w.LasDemo.setState({}).config.rules.find(r=>r.id===timingId)?.readAfterMove===true&&!el('save').disabled,'flytta först sparas på rätt regel');
+ w.loadRule(timingId);check(el('ruleReadAfter').checked,'sparat kryss återläses i editorn');
+ el('ruleReadAfter').checked=false;fire(el('ruleReadAfter'),'change');check(!el('ruleOpenTiming').disabled&&w.eval('draft().readAfterMove')!==true,'urkryssat: tidsvalet tillbaka och fältet borta');
+ el('newRule').click();check(!el('ruleReadAfter').checked,'ny regel har flytta först avkryssat');
  w.LasDemo.setState({config:timingConfig});await w.refresh();w.eval('dirty=false;loadRule(state.config.rules[0].id,"",{openEditor:false});setRulePanel("list");showView("rules");');
 
  /* Paus för nya läsfönster är separat från regler, utkast och global paus. */

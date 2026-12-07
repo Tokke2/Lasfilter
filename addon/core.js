@@ -54,6 +54,9 @@ function validateRule(raw){
  const r={id:text(raw.id,80,'bad_id'),name:text(raw.name,100,'bad_name'),enabled:raw.enabled===true,
   source:text(raw.source,2048,'choose_source'),sourceAccount:scope==='account'?text(sourceAccounts?.[0]??raw.sourceAccount,2048,'choose_source'):'',scope,
   target:text(raw.target,2048,'choose_target'),match:raw.match,readFilter,unreadAction,openTiming,trialUntil:Math.floor(trialUntil),yearFolders:raw.yearFolders===true};
+ /* Flytta först, visa sedan i läsfönstret. Saknas i äldre regler och blir då av. */
+ if(raw.readAfterMove!==undefined&&typeof raw.readAfterMove!=='boolean')fail('bad_rule');
+ if(raw.readAfterMove===true)r.readAfterMove=true;
  if(sourceAccounts?.length>1)r.sourceAccounts=sourceAccounts;
  if(!/^[a-zA-Z0-9_-]+$/.test(r.id))fail('bad_id');
  if(r.scope==='folder'&&r.source===r.target)fail('same_folder');

@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom');
 const root=path.join(__dirname,'../addon'),source=fs.readFileSync(path.join(root,'reader.js'),'utf8');
-async function render(parts,{lang='sv',deny=false,visible=true,readerPause={paused:false,until:0}}={}){
+async function render(parts,{lang='sv',deny=false,visible=true,after=false,readerPause={paused:false,until:0}}={}){
  const dom=new JSDOM(fs.readFileSync(path.join(root,'reader.html'),'utf8'),{url:'https://extension.invalid/reader.html#test-token',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,calls=[],controls={failPause:false,wait:null,listener:null};
  w.HTMLElement.prototype.getBoundingClientRect=()=>({height:visible?150:0});
@@ -15,7 +15,7 @@ async function render(parts,{lang='sv',deny=false,visible=true,readerPause={paus
    const C=require('../addon/core.js');readerPause=C.readerPauseState(C.readerPauseDeadline(msg.mode));return {success:true,data:readerPause};
   }
   if(msg.type==='readerState')return {success:true,data:readerPause};
-  return {success:true,data:{parts,lang,readerPause,subject:'Faktura <script>test</script>',author:'Anna <anna@example.se>',date:Date.UTC(2026,9,12),attachments:['faktura.pdf']}};
+  return {success:true,data:{parts,lang,readerPause,after,subject:'Faktura <script>test</script>',author:'Anna <anna@example.se>',date:Date.UTC(2026,9,12),attachments:['faktura.pdf']}};
  }}};
  await w.eval(source);return {dom,w,calls,controls};
 }
@@ -77,4 +77,16 @@ test('engelsk pausstatus uppdateras från bakgrunden utan att kasta valt tidsalt
   $('readerPauseDuration').value='1h';controls.listener({event:'readerPauseChanged',readerPause:{paused:false,until:0}},{id:'not-ours'});assert.equal($('readerPauseResume').hidden,false);
   controls.listener({event:'readerPauseChanged',readerPause:{paused:false,until:0}},{id:'reader-addon'});assert.equal($('readerPauseResume').hidden,true);assert.equal($('readerPauseDuration').value,'1h');
  }finally{dom.window.close();}
+});
+
+test('1.0.55: läsfönster efter flytt säger att mejlet redan är flyttat',async()=>{
+ const good=await render([{type:'text/plain',body:'Läs mig'}],{after:true}),bad=await render([{type:'text/plain',body:'hej'}],{after:true,visible:false}),en=await render([{type:'text/plain',body:'Hi'}],{after:true,lang:'en'});
+ try{
+  assert.match(good.w.document.getElementById('status').textContent,/flyttat till målmappen/);
+  assert.equal(good.w.document.getElementById('close').textContent,'Stäng mejlet');
+  assert.equal(good.calls.at(-1).type,'readerReady');
+  assert.doesNotMatch(bad.w.document.getElementById('error').textContent,/källmappen/);assert.match(bad.w.document.getElementById('error').textContent,/redan flyttat/);
+  assert.match(en.w.document.getElementById('status').textContent,/moved to the destination folder/);
+  assert.match(en.w.document.getElementById('readerPauseHelp').textContent,/before and after moving/);
+ }finally{good.dom.window.close();bad.dom.window.close();en.dom.window.close();}
 });

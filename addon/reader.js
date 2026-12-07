@@ -14,7 +14,7 @@ function mailText(parts){
 }
 (async()=>{
  const $=id=>document.getElementById(id),token=location.hash.slice(1),B=browser;
- let en=false,pauseBusy=false,ready=false,pauseState={paused:false,until:0};
+ let en=false,after=false,pauseBusy=false,ready=false,pauseState={paused:false,until:0};
  const request=async(type,extra={})=>{
   const result=await B.runtime.sendMessage({type,token,...extra});
   if(!result?.success)throw Error('reader_unavailable');return result.data;
@@ -49,12 +49,17 @@ function mailText(parts){
  const fail=()=>{
   $('close').textContent=en?'Close message':'Stäng mejlet';
   $('readerPauseControls').hidden=true;
+  if(after){
+   $('status').textContent=en?'Display not confirmed.':'Visningen är inte bekräftad.';
+   $('error').hidden=false;$('error').textContent=en?'The message could not be displayed safely. It has already been moved – open it in the destination folder in Thunderbird.':'Mejlet kunde inte visas säkert. Det är redan flyttat – öppna det i målmappen i Thunderbird.';
+   return;
+  }
   $('status').textContent=en?'Display not confirmed – the move is blocked.':'Visningen är inte bekräftad – flytten är spärrad.';
   $('error').hidden=false;$('error').textContent=en?'The message could not be displayed safely. Leave it in the source folder and check it in Thunderbird.':'Mejlet kunde inte visas säkert. Låt det ligga kvar i källmappen och kontrollera det i Thunderbird.';
  };
  $('close').addEventListener('click',()=>window.close());
  try{
-  const data=await request('readerData');en=data.lang==='en';document.documentElement.lang=en?'en':'sv';
+  const data=await request('readerData');en=data.lang==='en';after=data.after===true;document.documentElement.lang=en?'en':'sv';
   document.documentElement.style.fontSize=Math.max(12,Math.min(24,Number(data.fontSize)||16))+'px';
   if(['light','dark'].includes(data.theme))document.documentElement.dataset.theme=data.theme;
   if(en){
@@ -64,18 +69,19 @@ function mailText(parts){
    const labels=['15 minutes','1 hour','Until I resume'];[...$('readerPauseDuration').options].forEach((option,i)=>option.textContent=labels[i]);
    $('readerPauseApply').textContent='Pause new windows';$('readerPauseResume').textContent='Resume new reading windows';
   }
+  if(after)$('readerPauseHelp').textContent=en?'Applies to reading windows before and after moving. Messages waiting stay put during the pause. Other sorting continues.':'Gäller läsfönster före och efter flytt. Mejlen som väntar ligger kvar under pausen. Övrig sortering fortsätter.';
   renderPause(data.readerPause||{paused:false,until:0});
   const text=mailText(data.parts);if(!text)throw Error('empty_body');
   document.title=data.subject+' – SortBro';$('subject').textContent=data.subject;$('from').textContent=data.author;
   $('date').textContent=new Date(data.date).toLocaleString(en?'en-GB':'sv-SE');$('body').textContent=text;
   if(data.attachments.length)$('attachments').textContent=(en?'Attachments (open in Thunderbird): ':'Bilagor (öppnas i Thunderbird): ')+data.attachments.join(', ');
-  $('status').textContent=en?'The message stays in the source folder until you close this window.':'Mejlet ligger kvar i källmappen tills du stänger detta fönster.';
+  $('status').textContent=after?(en?'The message has been moved to the destination folder. The next message moves when you close this window.':'Mejlet är flyttat till målmappen. Nästa mejl flyttas när du stänger fönstret.'):(en?'The message stays in the source folder until you close this window.':'Mejlet ligger kvar i källmappen tills du stänger detta fönster.');
   // A receipt comes from our populated document after a paint opportunity, not
   // from messageDisplay.getDisplayedMessages (which can report a white view).
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(!$('body').getBoundingClientRect().height)throw Error('not_visible');
   await request('readerReady');ready=true;
-  $('close').textContent=en?'Close and move once all other views are closed':'Stäng och flytta när övriga visningar är stängda';
+  $('close').textContent=after?(en?'Close message':'Stäng mejlet'):(en?'Close and move once all other views are closed':'Stäng och flytta när övriga visningar är stängda');
   $('readerPauseControls').hidden=false;
   $('body').focus();
  }catch{fail();}

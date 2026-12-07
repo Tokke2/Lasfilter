@@ -6,6 +6,11 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.55
+
+- **Flytta först – visa sedan i läsfönstret.** En ny kryssruta i regeln, under valet för mejlfönstret. Kryssa i den för de regler där du vill ha det. Mejlet flyttas först och visas sedan i SortBros läsfönster, på samma sätt som Före-fönstret. Det gäller alla mejl som regeln flyttar, lästa som olästa. Ett fönster åt gången: nästa mejl från en sådan regel flyttas när du stänger fönstret. Andra regler påverkas inte.
+- Om läsfönstret inte går att öppna är flytten ändå klar. Det skrivs i loggen, men bevakningen stoppas inte. Medan nya läsfönster är pausade väntar mejlen från regeln.
+
 ## Nyheter i 1.0.54
 
 - **Svepen läser om bara det som ändrats.** Förr glömde SortBro hela mappbilden så fort något hände, så varje timsvep läste om alla mappar. Nu glöms bara mappen där ett mejl kom in, ändrade lässtatus eller flyttades till eller från. Övriga mappar jämförs fortfarande mot antal mejl och olästa. Den dagliga rensningen och knappen **Rensa cachen nu** läser om allt som förut.

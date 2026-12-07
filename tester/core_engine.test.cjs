@@ -1797,3 +1797,45 @@ test('ett mejl i taget, men svepet köar alla andra under tiden',async()=>{
  assert.equal(f.api.calls.length,1,'men bara ett flyttas per kontroll');
  assert.equal(f.e.pending.size,9,'de andra ligger kvar i kön');
 });
+
+/* ── 1.0.55: Flytta först, visa sedan ─────────────────────────────────────── */
+test('1.0.55: regelvalet readAfterMove valideras och saknas i äldre regler',()=>{
+ assert.equal(C.validateRule({...base(),readAfterMove:true}).readAfterMove,true);
+ assert.equal('readAfterMove' in C.validateRule(base()),false,'äldre regler får inget nytt fält');
+ assert.equal('readAfterMove' in C.validateRule({...base(),readAfterMove:false}),false);
+ assert.throws(()=>C.validateRule({...base(),readAfterMove:'ja'}));
+});
+test('1.0.55: flytta först – läsfönstret begärs efter bekräftad flytt, även för lästa mejl',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.config.rules[0].readAfterMove=true;
+ const asked=[];f.e.hooks.readAfter=x=>{asked.push(x);};f.e.hooks.afterBusy=async()=>false;
+ await f.e.enqueue(msg());await drain(f.e);
+ assert.equal(f.api.calls.length,1,'mejlet flyttades först');
+ assert.equal(asked.length,1,'läsfönstret begärdes efter flytten');
+ assert.equal(asked[0].targetFolderId,'archive');assert.equal(asked[0].sourceFolderId,'inbox');
+ assert.equal(asked[0].headerMessageId,'fake-1@example.invalid');assert.equal(asked[0].date,+msg().date);
+});
+test('1.0.55: nästa mejl väntar medan läsfönstret efter flytt är öppet',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.config.rules[0].readAfterMove=true;
+ let busy=true;f.e.hooks.readAfter=()=>{};f.e.hooks.afterBusy=async()=>busy;
+ await f.e.enqueue(msg());await f.e.tick();
+ assert.equal(f.api.calls.length,0,'ingen flytt medan ett fönster är öppet');
+ assert.equal([...f.e.pending.values()][0].waitingWindow,true);
+ busy=false;await drain(f.e);
+ assert.equal(f.api.calls.length,1,'flyttas när fönstret är stängt');
+});
+test('1.0.55: flytta först ersätter Före-fönstret och gäller inte andra regler',async()=>{
+ const f=fixture({moveMode:'direct'});Object.assign(f.e.config.rules[0],{readAfterMove:true,openTiming:'before',unreadAction:'window'});
+ let before=0;const asked=[];f.e.hooks.beforeMove=async()=>{before++;return false;};f.e.hooks.readAfter=x=>asked.push(x);f.e.hooks.afterBusy=async()=>false;
+ f.messages.set(1,{...msg(),read:false});
+ const forced=e=>({rule:e.config.rules[0],target:'archive',allowUnread:true,notify:true});
+ await f.e.enqueue({...msg(),read:false},forced(f.e));await drain(f.e);
+ assert.equal(before,0,'inget Före-fönster');
+ const h=fixture({moveMode:'direct'});Object.assign(h.e.config.rules[0],{openTiming:'before',unreadAction:'window'});
+ let hb=0;h.e.hooks.beforeMove=async()=>{hb++;return false;};h.messages.set(1,{...msg(),read:false});
+ await h.e.enqueue({...msg(),read:false},forced(h.e));await drain(h.e);
+ assert.ok(hb>=1,'kontroll: utan kryss används Före-fönstret');assert.equal(h.api.calls.length,0);
+ assert.equal(f.api.calls.length,1);assert.equal(asked.length,1);
+ const g=fixture({moveMode:'direct'});const other=[];g.e.hooks.readAfter=x=>other.push(x);
+ await g.e.enqueue(msg());await drain(g.e);
+ assert.equal(g.api.calls.length,1);assert.equal(other.length,0,'regler utan kryss visar inget');
+});

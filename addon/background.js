@@ -1032,7 +1032,8 @@ App.readerRequest=async(msg,sender)=>{
  if(msg.type!=='readerReady')throw new C.RuleError('bad_request');
  entry.ready=true;return true;
 };
-App.openSourceReader=async(message,record)=>{
+App.openSourceReader=async(message,record,opts={})=>{
+ const after=opts.after===true,stage=after?'efter flytt':'fore flytt';
  const {id,headerMessageId}=message,folderId=message.folder?.id,date=+new Date(message.date);
  const engine=App.engine,epoch=engine.epoch,version=engine.config.rulesVersion,pauseEpoch=App.readerPauseEpoch;
  if(App.readerPauseState().paused)return {deferred:true};
@@ -1050,7 +1051,7 @@ App.openSourceReader=async(message,record)=>{
   phase='reader_identity';App.readerFailure={phase,reason:'not_confirmed'};
   if(!await valid())return null;
   if(App.readerPauseState().paused||pauseEpoch!==App.readerPauseEpoch)return {deferred:true};
-  token=crypto.randomUUID();entry={tabId:null,ready:false,closed:false,data:{...content,subject:String(message.subject||'(utan ämne)'),author:String(message.author||''),date,lang:App.prefs.lang,fontSize:App.prefs.fontSize,theme:App.prefs.theme}};
+  token=crypto.randomUUID();entry={tabId:null,ready:false,closed:false,data:{...content,subject:String(message.subject||'(utan ämne)'),author:String(message.author||''),date,lang:App.prefs.lang,fontSize:App.prefs.fontSize,theme:App.prefs.theme,after}};
   App.readers.set(token,entry);
   phase='reader_create';App.readerFailure={phase,reason:'not_confirmed'};
   const opening=Promise.resolve(B.windows.create({url:B.runtime.getURL('reader.html')+'#'+token,type:'popup',width:900,height:760,allowScriptsToClose:true}));
@@ -1063,7 +1064,7 @@ App.openSourceReader=async(message,record)=>{
   phase='reader_receipt';App.readerFailure={phase,reason:'not_confirmed'};
   for(let i=0;i<80;i++){
    if(entry.ready&&await valid()){
-    App.log('debug',0,'fore flytt: mejltext visad i SortBro-lasfonster; vantar pa stangning');return tab;
+    App.log('debug',0,stage+': mejltext visad i SortBro-lasfonster; vantar pa stangning');return tab;
    }
    if(!await App.windowStillOpen(tab.id))break;
    await new Promise(r=>setTimeout(r,250));
@@ -1104,7 +1105,7 @@ App.beforeMove=async(message,record)=>{
  }
  /* Även mitt under ett svep: högst ett läsfönster åt gången, så inget regnar
     upp – men flyttarna behöver inte vänta tills ett långt svep är klart. */
- if(App.readerPauseState().paused||App.openingWindow)return false;
+ if(App.readerPauseState().paused||App.openingWindow||App.afterOpening>0)return false;
  for(const [id,info] of App.mailWindows)if(info.beforeKey&&await App.windowStillOpen(id))return false;
  App.openingWindow=true;
  try{
@@ -1119,6 +1120,39 @@ App.beforeMove=async(message,record)=>{
   App.log('debug',0,'fore flytt: vantar tills mejlfonstret stangs');return false;
  }finally{App.openingWindow=false;}
 };
+/* ── Flytta först, visa sedan ──────────────────────────────────────────────
+   Efter en bekräftad flytt visas mejlet i SortBros läsfönster, precis som
+   Före-fönstret men i målmappen. Nästa mejl från en sådan regel flyttas först
+   när fönstret är stängt. Går fönstret inte att öppna är flytten ändå klar:
+   det skrivs i loggen, men bevakningen stoppas inte. */
+App.afterOpening=0;
+App.readAfterBusy=async()=>{
+ if(App.afterOpening>0||App.openingWindow||App.readerPauseState().paused)return true;
+ for(const [id,info] of App.mailWindows)if(info.readerToken&&await App.windowStillOpen(id))return true;
+ return false;
+};
+App.readAfter=({targetFolderId='',sourceFolderId='',headerMessageId='',date=NaN}={})=>{
+ App.afterOpening++;
+ return (async()=>{
+  if(!targetFolderId||!headerMessageId||!Number.isFinite(date))return null;
+  let message=null;
+  for(const delay of [0,300,700,1500,3000]){
+   if(delay)await new Promise(r=>setTimeout(r,delay));
+   const [target,source]=await Promise.all([App.folderMessage(targetFolderId,headerMessageId),sourceFolderId&&sourceFolderId!==targetFolderId?App.folderMessage(sourceFolderId,headerMessageId):{status:'none'}]);
+   if(target.status==='one'&&source.status==='none'&&+new Date(target.message.date)===date){message=target.message;break;}
+  }
+  if(!message){App.log('error',0,'efter flytt: mejlet hittades inte i malmappen - inget lasfonster oppnades (flytten ar klar)');return null;}
+  for(let i=0;i<120&&App.openingWindow;i++)await new Promise(r=>setTimeout(r,250));
+  if(App.openingWindow)return null;
+  App.openingWindow=true;
+  try{
+   const tab=await App.openSourceReader(message,{key:'after:'+headerMessageId},{after:true});
+   if(tab?.deferred){App.log('debug',0,'efter flytt: lasfonster pausat - mejlet ar flyttat men visas inte');return null;}
+   if(!tab){App.log('error',0,'efter flytt: lasfonstret kunde inte oppnas ('+(App.readerFailure?.phase||'-')+' '+(App.readerFailure?.reason||'-')+') - flytten ar klar');return null;}
+   return tab;
+  }finally{App.openingWindow=false;}
+ })().finally(()=>{App.afterOpening--;App.kick();});
+};
 App.openUnread=async(id,ruleId,targetFolderId='',headerMessageId='',sourceFolderId='',date=NaN,fromSweep=false)=>{
  const rule=App.engine?.config.rules.find(r=>r.id===ruleId),action=rule?.unreadAction||'default';
  if(!rule||!targetFolderId||!sourceFolderId||sourceFolderId===targetFolderId||!headerMessageId||!Number.isFinite(date))return null;
@@ -1131,7 +1165,8 @@ App.openUnread=async(id,ruleId,targetFolderId='',headerMessageId='',sourceFolder
  if(!message){App.log('error',0,'flyttmal eller lasbart mejl kunde inte verifieras - inget fonster oppnades');return null;}
  const targetId=message.id;
  if(action==='read'){await B.messages.update(targetId,{read:true});return targetId;}
- const shouldOpen=C.shouldOpenWindow({action,fromSweep,pending:App.engine?.pending.size||0,sweeping:App.engine?.sweeping||0,openWindow:App.engine?.config.openWindow!==false});
+ /* Regler med "flytta först, visa sedan" visar mejlet i läsfönstret i stället. */
+ const shouldOpen=rule.readAfterMove!==true&&C.shouldOpenWindow({action,fromSweep,pending:App.engine?.pending.size||0,sweeping:App.engine?.sweeping||0,openWindow:App.engine?.config.openWindow!==false});
  if(shouldOpen&&!App.openingWindow&&App.mailWindows.size<3){
   App.openingWindow=true;
   try{
@@ -1613,7 +1648,7 @@ App.ready=(async()=>{
  if(['auto',...SEASONS].includes(p.season))App.prefs.season=p.season;
  App.applySeasonIcon();
  App.engine=new LasEngine(B,cfg,{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);},displayOk:()=>App.resolveErrorKind('display_error'),
-  notify:App.openUnread,beforeMove:App.beforeMove,windowOpen:App.windowOpen,ruleDone:App.recordSweep});
+  notify:App.openUnread,beforeMove:App.beforeMove,readAfter:App.readAfter,afterBusy:App.readAfterBusy,windowOpen:App.windowOpen,ruleDone:App.recordSweep});
  try{App.engine.restoreHealth?.(data.health);}catch{fault='invalid_storage';}
  App.engine.trialRestore?.(data.trial);
  App.learned=App.cleanLearned(data.learned);

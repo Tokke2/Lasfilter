@@ -2158,3 +2158,38 @@ test('före: fyra tidsgränser i rad stoppar som förut, andra fel stoppar direk
  assert.equal(e.fault,'window_error','femte tidsgränsen stoppar');
  assert.equal(app.readerFailure.reason,'timeout');
 });
+
+/* ── 1.0.55: Flytta först, visa sedan ─────────────────────────────────────── */
+test('1.0.55: efter flytt visas mejlet i SortBros läsfönster i målmappen',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);
+ const e=unreadEngine(app,{epoch:0});e.config.rules[0].readAfterMove=true;
+ const run=app.readAfter({ruleId:'r1',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'<h@x>',date:+new Date('2026-10-08')});
+ assert.equal(app.afterOpening,1,'räknas som på väg direkt');
+ assert.equal(await app.readAfterBusy(),true,'nästa flytt väntar medan fönstret öppnas');
+ const tab=await tick.settle(run,100);
+ assert.ok(Number.isSafeInteger(tab?.id),'läsfönstret öppnades');
+ assert.equal(w.opened.length,1);assert.match(w.opened[0].url,/reader\.html#/);
+ const entry=[...app.readers.values()][0];assert.equal(entry.data.after,true,'fönstret vet att mejlet redan är flyttat');
+ assert.equal(app.afterOpening,0);
+ assert.equal(await app.readAfterBusy(),true,'öppet fönster: nästa flytt väntar');
+ assert.ok(app.logs.some(x=>/efter flytt: mejltext visad/.test(x.data?.detail||'')));
+ w.tabs.delete(tab.id);app.windowClosed(tab.id);
+ assert.equal(await app.readAfterBusy(),false,'stängt fönster: nästa flytt får gå');
+ assert.equal(e.fault,'','bevakningen är igång');
+});
+test('1.0.55: hittas mejlet inte i målmappen öppnas inget och bevakningen stoppas inte',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);const e=unreadEngine(app,{epoch:0});e.config.rules[0].readAfterMove=true;
+ const query=api.messages.query;api.messages.query=async q=>q.folderId==='inbox'?{messages:[{...w.message,id:7,folder:{id:'inbox'}}]}:query(q);
+ assert.equal(await tick.settle(app.readAfter({targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'<h@x>',date:+new Date('2026-10-08')}),100),null);
+ assert.equal(w.opened.length,0);assert.equal(e.fault,'');assert.equal(app.afterOpening,0);
+ assert.ok(app.logs.some(x=>/efter flytt: mejlet hittades inte/.test(x.data?.detail||'')));
+});
+test('1.0.55: Före-fönster öppnas inte medan ett efter-fönster är på väg',async()=>{
+ const {app,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('a',{});
+ app.afterOpening=1;assert.equal(await app.beforeMove(w.message,{key:'a'}),false);assert.equal(w.opened.length,0);app.afterOpening=0;
+});
+test('1.0.55: regel med flytta först öppnar inget vanligt Thunderbird-fönster efter flytt',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);const e=unreadEngine(app);e.config.rules[0].readAfterMove=true;
+ assert.equal(await tick.settle(app.openUnread(7,'r1','fin','<h@x>','inbox',+new Date('2026-10-08')),100),99);
+ assert.equal(w.opened.length,0,'inget messageDisplay-fönster – läsfönstret sköts av readAfter');
+});

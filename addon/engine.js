@@ -606,7 +606,6 @@ class Engine {
    let wouldQueue=0,trialNew=0;
    for(const folder of folders){
     if(!this.enabled())break;
-    await this.waitMoveIdle();
     if(this.routeHeld(folder.id,rule.target,folder.accountId))continue;
     const isInbox=this.inboxFolder(folder);
     const folderDirect=rf==='read'?false:rf==='both'||rf==='unread'?true:(direct||(includeInboxUnread&&this.config.newInboxDirect&&isInbox));
@@ -806,12 +805,6 @@ class Engine {
  }
  /* Paus mellan två flyttar (ms). I tester (ackTimeout satt) är den 0. */
  moveGap(){return this.hooks.moveGapMs??(this.hooks.ackTimeout!==undefined?0:1000);}
- /* Svepet letar inte vidare medan en flytt pågår (högst 30 s per väntan). */
- async waitMoveIdle(){
-  if(this.hooks.ackTimeout!==undefined)return;
-  const start=Date.now();
-  while(this.inflight.size&&this.enabled()&&Date.now()-start<30000)await new Promise(r=>setTimeout(r,50));
- }
  async currentDisplayed(batchState){
   if(batchState&&this.now()-batchState.shownAt<1500)return batchState.shown;
   const shown=await this.displayed();

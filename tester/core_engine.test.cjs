@@ -1733,3 +1733,12 @@ test('ett mejl i taget: pågår en flytt startar ingen annan',async()=>{
  assert.equal(f.e.pending.get(31)?.record.stage,'pending','mejlet väntar kvar');
  f.e.inflight.delete(999);await f.e.tick();assert.equal(f.api.calls.length,1);
 });
+test('ett mejl i taget, men svepet köar alla andra under tiden',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.hooks.moveGapMs=1000;f.e.hooks.kick=()=>{};
+ f.messages.clear();for(let i=41;i<=50;i++)f.messages.set(i,msg(i));
+ const r=await f.e.catchUp('rule1');
+ assert.equal(r.queued,10,'alla tio köas direkt');
+ await f.e.tick();
+ assert.equal(f.api.calls.length,1,'men bara ett flyttas per kontroll');
+ assert.equal(f.e.pending.size,9,'de andra ligger kvar i kön');
+});

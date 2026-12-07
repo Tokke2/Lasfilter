@@ -2092,3 +2092,11 @@ test('uppdatering: tom regellista ger ingen automatisk säkerhetskopia, knappen 
  const auto=await app.autoBackup();assert.equal(auto.written,false);assert.equal(auto.reason,'empty');
  assert.equal(downloads.filter(d=>/sortbro-regler/.test(d.filename)).length,0);
 });
+
+test('loopspärr: fler än 20 kontroller på 2 sekunder ger 2 s paus och en loggrad',async()=>{
+ const {app}=await loadBackground();
+ const delays=[];for(let i=0;i<25;i++)delays.push(app.kickDelay());
+ assert.equal(delays.slice(0,20).every(d=>d===0),true,'vanlig användning väntar inte');
+ assert.equal(delays[24],2000,'en snurrande loop bromsas');
+ assert.equal(app.logs.filter(x=>/loopsparr/.test(x.data?.detail||'')).length,1,'loggas en gång');
+});

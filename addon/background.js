@@ -362,7 +362,17 @@ globalThis.addEventListener?.('unhandledrejection',()=>App.log('error',0,'bakgru
 // Behåll alltid det första, mest specifika felet. Händelselyssnare ska inte
 // skriva över exempelvis storage_error med det mindre hjälpsamma internal_error.
 App.fail=code=>{if(App.engine&&!App.engine.fault)App.engine.stop(code);};
-App.kick=()=>{if(App.kickTimer)return;App.kickTimer=setTimeout(()=>{App.kickTimer=null;App.engine?.tick().catch(()=>App.fail('internal_error')).finally(()=>App.schedulePulse());},0);};
+/* Loopspärr: en kontroll som direkt begär nästa, om och om igen, får aldrig
+   låsa Thunderbird. Kommer fler än 20 kontroller inom 2 sekunder väntar nästa
+   2 sekunder, och det loggas en gång. Vanlig användning ligger långt under. */
+App.kickTimes=[];App.kickThrottleWarned=false;
+App.kickDelay=()=>{
+ const now=Date.now();App.kickTimes=App.kickTimes.filter(t=>now-t<2000);App.kickTimes.push(now);
+ if(App.kickTimes.length<=20)return 0;
+ if(!App.kickThrottleWarned){App.kickThrottleWarned=true;try{App.log('debug',0,'loopsparr: kontrollerna kom for tatt - nasta kontroll vantar 2 s');}catch{}}
+ return 2000;
+};
+App.kick=()=>{if(App.kickTimer)return;App.kickTimer=setTimeout(()=>{App.kickTimer=null;App.engine?.tick().catch(()=>App.fail('internal_error')).finally(()=>App.schedulePulse());},App.kickDelay());};
 App.emptySweep={scanned:0,queued:0,deferred:0,searchedFolders:0,skippedFolders:0,emptyFolders:0,cachedFolders:0};
 /* Senaste svepet sparas i lagringen, inte bara i minnet: efter en omstart ska SortBro veta
    om datorn varit avstängd länge och i så fall ta igen det direkt i stället för att vänta

@@ -1680,3 +1680,22 @@ test('självläkning: hängande kontroll släpps efter tre minuter, men aldrig e
  assert.equal(f.api.calls.length,0,'den gamla kontrollen flyttar ingenting');
  f.e.config.paused=true;releaseFresh([]);await fresh;assert.equal(f.e.busy,false);
 });
+
+/* 1.0.50: Thunderbird svarade inte på visningsfrågan. Medan kontrollen väntade
+   startade varje kontroll nästa direkt – tusentals per sekund – och Thunderbird
+   låste sig. */
+test('väntande visningskontroll startar ingen ny kontroll direkt (ingen loop)',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;let kicks=0;f.e.hooks.kick=()=>kicks++;
+ await f.e.enqueue(f.messages.get(1));
+ await f.e.tick();/* jobbet syns inte: hiddenSince sätts */
+ f.advance(3000);
+ f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ kicks=0;
+ await f.e.tick();/* visningsfrågan hänger: väntan börjar */
+ assert(f.e.displayRetryAt>f.e.now(),'visningskontrollen väntar');
+ for(let i=0;i<5;i++)await f.e.tick();
+ assert.equal(kicks,0,'ingen kontroll får begära nästa medan visningen är okänd');
+ assert.equal(f.api.calls.length,0,'inget flyttas medan svaret är okänt');
+ const ticks=f.debugs.filter(t=>/^tick pending/.test(t)).length;
+ assert(ticks<=2,'samma tick-rad skrivs inte om och om igen: '+ticks);
+});

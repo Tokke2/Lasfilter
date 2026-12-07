@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.50
+
+- **Thunderbird låser sig inte längre när visningsfrågan inte besvaras.** Medan SortBro väntade på svar om vilket mejl som visas startade varje kontroll nästa direkt, hundratals gånger per sekund. Nu väntar kontrollen till den visade tiden ("Nytt försök kl."). Inget flyttas medan svaret är osäkert, precis som förut.
+- **Loopspärr:** kommer fler än 20 kontroller inom 2 sekunder pausar SortBro i 2 sekunder och skriver det en gång i loggen.
+- **Lugnare logg:** samma `tick`-rad skrivs bara när läget ändras eller en gång i minuten.
+
 ## Nyheter i 1.0.49
 
 - **Dina uppgifter ligger kvar vid uppdatering.** Vid varje versionsbyte sparar SortBro först en orörd kopia av regler, inställningar och inlärda förslag (de tre senaste versionsbytena).

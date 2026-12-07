@@ -760,7 +760,10 @@ class Engine {
     catch(error){if(error?.phase!=='display_check')throw error;if(!this.deferDisplay(error))return;}
    }
    if(!this.enabled()||epoch!==this.epoch)return;
-   this.debug('tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+(shown?shown.size:'okant'));
+   /* Samma rad om och om igen säger inget nytt och trycker ut viktiga rader ur
+      loggen. Skriv den bara när läget ändras, eller en gång i minuten. */
+   const note='tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+(shown?shown.size:'okant');
+   if(note!==this.lastTickNote||this.now()-(this.lastTickNoteAt||0)>=60000){this.lastTickNote=note;this.lastTickNoteAt=this.now();this.debug(note);}
    const batchState=jobs.length>1&&shown?{shown,shownAt:this.now(),pairs:new Map()}:null;
    for(const job of jobs){
     if(!this.enabled()||epoch!==this.epoch)break;
@@ -782,7 +785,12 @@ class Engine {
    if(this.tickToken!==token)return;
    this.busy=false;this.change();
    if(this.enabled()&&this.pending.size){
-    const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
+    /* Ett jobb som väntar på stängd visning är bara redo om vi faktiskt får
+       fråga Thunderbird nu. Väntar visningskontrollen (displayRetryAt) skulle en
+       ny kontroll direkt hoppa över samma jobb igen – och starta nästa, i all
+       oändlighet. Pulsen tar det i stället när väntetiden är slut. */
+    const displayOpen=this.now()>=this.displayRetryAt;
+    const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
     if(ready)this.hooks.kick?.();
    }
   }

@@ -352,8 +352,63 @@ test('folder cache is invalidated when the engine sees new mail, moves or reads'
  assert.equal(after.cachedFolders,0);
  assert.ok(after.searchedFolders>=2);
  f.e.config.dryRun=false;
+ f.e.folderCache.set('third',{total:1,unread:0,scanned:true,rulesVersion:f.e.config.rulesVersion});
+ await drain(f.e);
+ assert.ok(f.e.stats.moved>=1,'flytten gjordes');
+ assert.equal(f.e.folderCache.has('inbox'),false,'källmappen glöms efter en bekräftad flytt');
+ assert.equal(f.e.folderCache.has('archive'),false,'målmappen glöms efter en bekräftad flytt');
+ assert.ok(f.e.folderCache.has('third'),'orörda mappar står kvar i cachen');
+});
+
+test('1.0.54: cachen glöms per mapp – okänt id eller inget id glömmer allt',()=>{
+ const f=fixture({folderInfo:true});
+ const fill=()=>{for(const id of ['inbox','brt','third'])f.e.folderCache.set(id,{total:1,unread:0,scanned:true,rulesVersion:f.e.config.rulesVersion});};
+ fill();f.e.invalidateFolders(['brt']);
+ assert.deepEqual([...f.e.folderCache.keys()].sort(),['inbox','third']);
+ fill();f.e.invalidateFolders([undefined]);assert.equal(f.e.folderCache.size,0,'okänt mapp-id: allt glöms');
+ fill();f.e.invalidateFolders([]);assert.equal(f.e.folderCache.size,0,'tom lista: allt glöms');
+ fill();f.e.invalidateFolders();assert.equal(f.e.folderCache.size,0,'utan argument: allt glöms');
+ assert.equal(f.e.folderGap(),0,'ingen mapp-paus i tester');
+ const g=new Engine({},C.defaults(),{});assert.equal(g.folderGap(),500,'en kort paus mellan mapparna i drift');
+});
+
+test('1.0.54: läsändring och nytt mejl glömmer bara den egna mappen',async()=>{
+ const f=fixture({folderInfo:true});
+ const fill=()=>{for(const id of ['inbox','brt','third'])f.e.folderCache.set(id,{total:1,unread:0,scanned:true,rulesVersion:f.e.config.rulesVersion});};
+ fill();await f.e.readChanged({...msg(),folder:{id:'brt',accountId:'a'}},{read:true},{read:false});
+ assert.equal(f.e.folderCache.has('brt'),false);assert.ok(f.e.folderCache.has('inbox')&&f.e.folderCache.has('third'));
+ fill();await f.e.newInboxMessages([{...msg(5),folder:{id:'inbox',accountId:'a'}}]);
+ assert.equal(f.e.folderCache.has('inbox'),false);assert.ok(f.e.folderCache.has('brt')&&f.e.folderCache.has('third'));
+});
+
+const slowGet=f=>{f.e.withTimeout=(p,ms,on)=>Engine.prototype.withTimeout.call(f.e,p,Math.min(ms,20),on);};
+test('1.0.54: mejl som inte läses i tid väntar och provas igen – bevakningen stoppas inte',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.hooks.readRetryMs=[1000,2000,3000,4000];
+ await f.e.enqueue(msg());f.advance(2100);
+ const get=f.api.messages.get;let hang=true;
+ f.api.messages.get=async id=>hang?new Promise(()=>{}):get(id);
+ slowGet(f);
  await f.e.tick();
- assert.equal(f.e.folderCache.size,0,'a confirmed move clears the cached folder picture');
+ assert.equal(f.e.fault,'','motorn är inte stoppad');
+ assert.equal(f.e.pending.size,1,'jobbet ligger kvar');
+ assert.equal(f.api.calls.length,0,'inget flyttat');
+ assert.ok(f.logs.some(l=>JSON.stringify(l).includes('message_read')),'loggen säger varför');
+ await f.e.tick();
+ assert.equal([...f.e.pending.values()][0].readTimeouts,1,'väntetiden respekteras – inget nytt försök direkt');
+ hang=false;f.advance(1100);f.e.withTimeout=Engine.prototype.withTimeout;
+ await drain(f.e);f.advance(2100);await drain(f.e);
+ assert.equal(f.api.calls.length,1,'flyttas när mejlet svarar igen');
+ assert.equal(f.e.fault,'');
+});
+
+test('1.0.54: femte tidsgränsen i rad för samma mejl stoppar som förut',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.hooks.readRetryMs=[10,10,10,10];
+ await f.e.enqueue(msg());f.advance(2100);
+ f.api.messages.get=async()=>new Promise(()=>{});
+ slowGet(f);
+ for(let i=0;i<4;i++){await f.e.tick();assert.equal(f.e.fault,'','försök '+(i+1)+' stoppar inte');f.advance(2100);}
+ await f.e.tick();
+ assert.equal(f.e.fault,'move_error');assert.equal(f.e.failure?.phase,'message_read');assert.equal(f.api.calls.length,0);
 });
 
 test('en manuell körning läser om mappar som cachen annars hoppar över',async()=>{

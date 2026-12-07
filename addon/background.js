@@ -1102,7 +1102,9 @@ App.beforeMove=async(message,record)=>{
   if(!existing.closed)await App.windowStillOpen(existing.tabId);
   return existing.confirmed===true&&existing.closed===true;
  }
- if(App.readerPauseState().paused||App.openingWindow||App.engine?.sweeping>0)return false;
+ /* Även mitt under ett svep: högst ett läsfönster åt gången, så inget regnar
+    upp – men flyttarna behöver inte vänta tills ett långt svep är klart. */
+ if(App.readerPauseState().paused||App.openingWindow)return false;
  for(const [id,info] of App.mailWindows)if(info.beforeKey&&await App.windowStillOpen(id))return false;
  App.openingWindow=true;
  try{
@@ -1842,8 +1844,8 @@ if(B.menus?.onClicked)B.menus.onClicked.addListener((info,tab)=>{
  if(![MENU_ID,ADD_SENDER_MENU_ID].includes(info?.menuItemId))return;
  App.ruleFromMessage(info,info.menuItemId===ADD_SENDER_MENU_ID?'add':'new').catch(()=>App.log('error',0,'hogerklicksmeny_misslyckades'));
 });
-B.folders.onFolderInfoChanged.addListener(()=>{
- App.engine?.invalidateFolders();
+B.folders.onFolderInfoChanged.addListener(folder=>{
+ App.engine?.invalidateFolders([folder?.id]);
  if(!App.engine)return;
  if(App.engine.pending.size){App.kick();return;}
  if(App.engine.config.moveMode!=='direct'||App.engine.busy||App.engine.sweeping)return;

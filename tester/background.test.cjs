@@ -715,10 +715,11 @@ test('före: misslyckad visning stoppar motorn, ingen flytt eller popup-loop',as
  assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false);
  assert.equal(e.fault,'window_error');assert.deepEqual(w.removed,[11]);assert.equal(app.beforeWindows.size,0);
 });
-test('före: högst ett källfönster åt gången; ingen öppning mitt under svep',async()=>{
+test('före: högst ett källfönster åt gången – även mitt under ett svep (1.0.54)',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('a',{});e.records.set('b',{});
- e.sweeping=1;assert.equal(await app.beforeMove(w.message,{key:'a'}),false);assert.equal(w.opened.length,0);e.sweeping=0;
- await tick.settle(app.beforeMove(w.message,{key:'a'}));assert.equal(await app.beforeMove(w.message,{key:'b'}),false);assert.equal(w.opened.length,1);
+ e.sweeping=1;
+ await tick.settle(app.beforeMove(w.message,{key:'a'}));assert.equal(w.opened.length,1,'fönstret öppnas trots pågående svep');
+ assert.equal(await app.beforeMove(w.message,{key:'b'}),false);assert.equal(w.opened.length,1,'men aldrig två samtidigt');e.sweeping=0;
 });
 test('fönsterstatus som inte går att läsa behandlas inte som ett stängt fönster',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
@@ -787,6 +788,18 @@ function cacheEngine(app,over={}){
   invalidateFolders(){engine.folderCache.clear();},...over});
  return engine;
 }
+
+test('1.0.54: ändrad mappinfo glömmer bara den mappen i cachen',async()=>{
+ const api=stubApi();let onInfo=null;
+ api.folders.onFolderInfoChanged.addListener=fn=>{onInfo=fn;};
+ const {app}=await loadBackground(api);
+ const calls=[];const engine=fakeEngine(app,{busy:true,invalidateFolders(ids){calls.push(ids);}});
+ assert.equal(typeof onInfo,'function');
+ onInfo({id:'fin',accountId:'a'},{unreadMessageCount:1});
+ onInfo(undefined,{});
+ assert.equal(JSON.stringify(calls),JSON.stringify([['fin'],[null]]),'mapp-id skickas vidare; okänd mapp ger full rensning i motorn');
+ assert.ok(engine);
+});
 
 test('cachen kan rensas för hand',async()=>{
  const {app}=await loadBackground();

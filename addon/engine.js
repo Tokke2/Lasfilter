@@ -48,8 +48,18 @@ class Engine {
   set.add(key);return 1;
  }
  /* Anropas när nya mejl kommer in, lässtatus ändras, mejl flyttas eller regler
-    ändras – då är den sparade mappbilden inte längre pålitlig. */
- invalidateFolders(){this.folderCache.clear();}
+    ändras – då är den sparade mappbilden inte längre pålitlig. Med mapp-id
+    glöms bara de mapparna; övriga mappar kontrolleras ändå mot antal mejl och
+    olästa vid nästa svep. Utan id (eller med ett okänt id) glöms allt. */
+ invalidateFolders(ids){
+  if(ids===undefined){this.folderCache.clear();return;}
+  const list=[...(ids||[])];
+  if(!list.length||list.some(id=>typeof id!=='string'||!id)){this.folderCache.clear();return;}
+  for(const id of new Set(list))this.folderCache.delete(id);
+ }
+ /* En mapp i taget: efter varje mapp som faktiskt lästes får Thunderbird en
+    kort paus innan nästa. I tester (ackTimeout satt) är den 0. */
+ folderGap(){return this.hooks.folderGapMs??(this.hooks.ackTimeout!==undefined?0:500);}
  async folderInfo(folderId){
   if(!folderId||typeof this.api.folders?.getFolderInfo!=='function')return null;
   try{
@@ -302,7 +312,7 @@ class Engine {
  }
  async newInboxMessages(messages){
   if(!this.enabled())return 0;
-  this.invalidateFolders();
+  this.invalidateFolders((messages||[]).map(m=>m?.folder?.id));
   const hasCustomRule=this.config.rules.some(r=>r.enabled&&['both','unread','read'].includes(r.readFilter));
   if(!this.config.newInboxDirect&&this.config.moveMode!=='direct'&&!hasCustomRule)return 0;
   this.sweeping++;let queued=0;
@@ -318,7 +328,7 @@ class Engine {
  }
  async readChanged(m,changed,old={}){
   if(changed.read===undefined)return false;
-  this.invalidateFolders();
+  this.invalidateFolders([m?.folder?.id]);
   if(this.pending.get(m.id)?.record.openedBefore)return false;
   if(changed.read===false){
    await this.dropId(m.id);
@@ -452,7 +462,7 @@ class Engine {
   op.confirmed=true;
   const afterKey=after?C.fingerprint(after):'';if(afterKey){this.done.add(afterKey);this.trimDone();}
   this.records.delete(op.record.key);this.pending.delete(id);this.inflight.delete(id);
-  this.stats.moved++;this.log('moved',1);this.invalidateFolders();
+  this.stats.moved++;this.log('moved',1);this.invalidateFolders([op.record.source,op.record.target,after?.folder?.id].filter(Boolean));
   if(op.record.unread&&!op.record.openedBefore){
    /* Målmapp och Message-ID följer alltid med: öppnaren väntar in mejlet där i
       stället för att öppna ett id som redan lämnat källmappen (tom ruta). */
@@ -689,6 +699,8 @@ class Engine {
      // (for example in test mode). It is batching, not a permanent count limit.
      if(info)this.folderCache.set(folder.id,{total:info.total,unread:info.unread,scanned:finished===true&&deferred===deferredBefore,rulesVersion:this.config.rulesVersion});
     }
+    const gap=this.folderGap();
+    if(gap&&this.enabled())await new Promise(r=>setTimeout(r,gap));
    }
    if(folders.length&&searchedFolders===0&&emptyFolders+cachedFolders+skippedFolders===0)throw new C.RuleError('sweep_error');
    if(trial){
@@ -772,6 +784,7 @@ class Engine {
    for(const job of jobs){
     if(!this.enabled()||epoch!==this.epoch)break;
     if(!job.persisted||job.record.stage!=='pending')continue;
+    if(job.retryAt&&this.now()<job.retryAt)continue;
     if(job.record.rulesVersion!==this.config.rulesVersion){await this.dropId(job.id);continue;}
     const rule=this.config.rules.find(r=>r.id===job.record.ruleId);
     const direct=allDirect||job.record.notify===true||['both','unread'].includes(this.ruleMode(rule));
@@ -780,7 +793,8 @@ class Engine {
     if(!direct&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
     const callsBefore=this.moveCalls;
-    await this.process(job,epoch,batchState);
+    /* Svarade mejlet inte i tid är Thunderbird upptaget: avsluta kontrollen. */
+    if(await this.process(job,epoch,batchState)==='read_deferred')break;
     /* Högst en flytt per kontroll. Nästa mejl tas i nästa kontroll, efter pausen. */
     if(this.moveCalls!==callsBefore){moved=true;break;}
    }
@@ -797,12 +811,13 @@ class Engine {
        ny kontroll direkt hoppa över samma jobb igen – och starta nästa, i all
        oändlighet. Pulsen tar det i stället när väntetiden är slut. */
     const displayOpen=this.now()>=this.displayRetryAt;
-    const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
+    const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&!(j.retryAt&&this.now()<j.retryAt)&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
     if(moved)this.hooks.kick?.(this.moveGap());
     else if(ready)this.hooks.kick?.();
    }
   }
  }
+ readRetryMs(){return this.hooks.readRetryMs??[60000,120000,300000,600000];}
  /* Paus mellan två flyttar (ms). I tester (ackTimeout satt) är den 0. */
  moveGap(){return this.hooks.moveGapMs??(this.hooks.ackTimeout!==undefined?0:1000);}
  async currentDisplayed(batchState){
@@ -818,6 +833,7 @@ class Engine {
   try{
    if(this.routeHeld(job.record.source,job.record.target,job.record.sourceAccount)){await this.dropId(job.id);return;}
    const m=await this.withTimeout(this.api.messages.get(job.id),5000);
+   job.readTimeouts=0;job.retryAt=0;
    phase='target_resolve';
    const rule=this.config.rules.find(r=>r.id===job.record.ruleId);
    const rf=this.ruleMode(rule);
@@ -892,6 +908,19 @@ class Engine {
     job.hiddenSince=null;job.waitingWindow=false;
     if(job.record.stage!=='pending'){job.record.stage='pending';await this.persist().catch(()=>{});}
     this.deferDisplay(error);return;
+   }
+   /* Mejlet kunde inte läsas i tid (Thunderbird var upptaget). Ingen flytt har
+      startat, så jobbet väntar och provas igen: 1, 2, 5 och 10 minuter. Först
+      efter fyra försök i rad stoppas bevakningen som förut. */
+   const readPhase=error?.phase||phase;
+   if(!called&&H.reason(error)==='timeout'&&['message_read','message_recheck'].includes(readPhase)&&this.pending.get(job.id)===job){
+    const tries=(job.readTimeouts||0)+1,waits=this.readRetryMs();
+    if(tries<=waits.length){
+     job.readTimeouts=tries;job.retryAt=this.now()+waits[tries-1];job.hiddenSince=null;job.waitingWindow=false;
+     if(job.record.stage!=='pending'){job.record.stage='pending';await this.persist().catch(()=>{});}
+     this.log('debug',0,'mejlet svarade inte i tid ('+readPhase+') - inget flyttat, forsok '+tries+' av '+waits.length+', nytt forsok om '+Math.round(waits[tries-1]/60000)+' min');
+     return 'read_deferred';
+    }
    }
    this.pending.delete(job.id);this.inflight.delete(job.id);
    const context={ruleId:job.record.ruleId,source:job.record.source,target:job.record.target};

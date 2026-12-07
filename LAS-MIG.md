@@ -6,6 +6,13 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.54
+
+- **Svepen läser om bara det som ändrats.** Förr glömde SortBro hela mappbilden så fort något hände, så varje timsvep läste om alla mappar. Nu glöms bara mappen där ett mejl kom in, ändrade lässtatus eller flyttades till eller från. Övriga mappar jämförs fortfarande mot antal mejl och olästa. Den dagliga rensningen och knappen **Rensa cachen nu** läser om allt som förut.
+- **En mapp i taget.** Efter varje mapp som svepet faktiskt läser får Thunderbird en halv sekunds paus innan nästa.
+- **Läsfönstret öppnas även under ett svep.** Regler som visar mejlet före flytt behöver inte vänta tills ett långt svep är klart. Det är fortfarande högst ett fönster åt gången.
+- **Ett mejl som inte svarar i tid stoppar inte bevakningen.** Mejlet väntar och provas igen efter 1, 2, 5 och 10 minuter. Ingen flytt har startat. Först efter fyra misslyckade försök i rad stoppas bevakningen som förut.
+
 ## Nyheter i 1.0.53
 
 - **Visa logg direkt i appen.** Knappen **Visa logg** finns på översikten (även när bevakningen är stoppad), under Aktivitet och i Inställningar. Där kan du växla mellan fellogg och teknisk logg, kopiera, spara eller uppdatera. Att visa loggen ändrar ingenting.
@@ -427,7 +434,7 @@ Lagrade data är egna regelinställningar, fem regelkopior, köjournal och en te
 
 För att ett svep ska gå fort behöver SortBro inte läsa om hela kontot varje gång. Därför minns den varje mapps meddelandetal: har en mapp 412 mejl och 3 olästa i dag som i går, finns det inget nytt att leta efter där, och mappen hoppas över på under en millisekund. Det är samma princip som en webbläsares cache – och samma svaghet: den kan bli inaktuell.
 
-SortBro tömmer cachen när den **vet** att något ändrats: ett mejl flyttas, ett nytt kommer in, en läsmarkering ändras, en regel sparas. Men en ändring som sker någon annanstans – en annan dator, en telefon, webbmail, eller serverns egna filter – skickar ingen sådan signal. Därför töms cachen också **en gång per dygn**, och du kan tömma den själv när du vill.
+SortBro glömmer en mapp när den **vet** att mappen ändrats: ett mejl flyttas till eller från den, ett nytt kommer in eller en läsmarkering ändras där (sedan 1.0.54 bara den mappen, inte hela cachen). Sparas en regel glöms allt. Men en ändring som sker någon annanstans – en annan dator, en telefon, webbmail, eller serverns egna filter – skickar ingen sådan signal. Därför töms cachen också **en gång per dygn**, och du kan tömma den själv när du vill.
 
 **Under Inställningar → Cache:**
 

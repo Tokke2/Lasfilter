@@ -372,7 +372,7 @@ App.kickDelay=()=>{
  if(!App.kickThrottleWarned){App.kickThrottleWarned=true;try{App.log('debug',0,'loopsparr: kontrollerna kom for tatt - nasta kontroll vantar 2 s');}catch{}}
  return 2000;
 };
-App.kick=()=>{if(App.kickTimer)return;App.kickTimer=setTimeout(()=>{App.kickTimer=null;App.engine?.tick().catch(()=>App.fail('internal_error')).finally(()=>App.schedulePulse());},App.kickDelay());};
+App.kick=(delay=0)=>{if(App.kickTimer)return;App.kickTimer=setTimeout(()=>{App.kickTimer=null;App.engine?.tick().catch(()=>App.fail('internal_error')).finally(()=>App.schedulePulse());},Math.max(Math.min(Number(delay)||0,60000),App.kickDelay()));};
 App.emptySweep={scanned:0,queued:0,deferred:0,searchedFolders:0,skippedFolders:0,emptyFolders:0,cachedFolders:0};
 /* Senaste svepet sparas i lagringen, inte bara i minnet: efter en omstart ska SortBro veta
    om datorn varit avstängd länge och i så fall ta igen det direkt i stället för att vänta

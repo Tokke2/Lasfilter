@@ -1,5 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const C=require('../addon/core.js'),Engine=require('../addon/engine.js');
+/* Ett mejl i taget (1.0.51): varje kontroll flyttar högst ett mejl. drain kör
+   kontroller tills ingen fler flytt sker. */
+const drain=async(e,max=1000)=>{for(let i=0;i<max&&e.pending.size;i++){const n=e.moveCalls;await e.tick();if(e.moveCalls===n)break;}};
 const base=()=>({id:'rule1',name:'Fakturor',enabled:true,source:'inbox',target:'archive',match:'all',conditions:[{field:'domain',op:'equals',value:'example.se'},{field:'subject',op:'contains',value:'Faktura'}]});
 const msg=(id=1)=>({id,read:true,folder:{id:'inbox',accountId:'a'},author:'Anna <anna@example.se>',subject:'Faktura 1042',date:new Date('2026-10-08T08:00:00Z'),size:123,headerMessageId:'fake-'+id+'@example.invalid'});
 function fixture(options={}){
@@ -200,7 +203,7 @@ test('rule with readFilter=both moves both unread and read mail immediately',asy
  f.messages.clear();f.messages.set(10,unreadMsg);f.messages.set(11,readMsg);
  const r=await f.e.sweepAll();
  assert.equal(r.queued,2);
- await f.e.tick();
+ await drain(f.e);
  assert.equal(f.e.stats.moved,2);
 });
 test('rule with readFilter=unread moves only unread mail and skips read mail',async()=>{
@@ -287,14 +290,14 @@ test('unmovable subfolder message from sweep is dropped without stopping other q
  f.messages.set(8,{...msg(8),folder:{id:'sub1',accountId:'a'}});
  f.messages.set(9,{...msg(9),folder:{id:'inbox',accountId:'a'}});
  await f.e.catchUp('rule1');
- await f.e.tick();
+ await drain(f.e);
  assert.equal(f.e.fault,'');
  assert.equal(f.e.stats.moved,1);
  assert.equal(f.e.faultHolds.get('folder:sub1').phase,'source_capabilities');
 });
 test('sweepRule moves messages concurrently while building the queue and drains when reaching 100 in queue',async()=>{
  const f=fixture();
- delete f.e.hooks.ackTimeout;
+ delete f.e.hooks.ackTimeout;f.e.hooks.moveGapMs=0;
  f.messages.clear();
  let movedDuringEnqueue=0;
  const origMove=f.api.messages.move;
@@ -304,7 +307,7 @@ test('sweepRule moves messages concurrently while building the queue and drains 
  };
  for(let i=1;i<=125;i++)f.messages.set(i,msg(i));
  const r=await f.e.catchUp('rule1');
- await f.e.tick();
+ await drain(f.e);
  assert.equal(r.queued,125);
  assert.equal(r.deferred,0);
   assert.ok(movedDuringEnqueue>0,'moves should happen concurrently while sweepRule is still building the queue');
@@ -1587,7 +1590,7 @@ for(const dryRun of [false,true])test(`250 matches complete across bounded batch
   assert.equal(result.held,undefined);assert.equal(result.heldRules,undefined);
   assert.ok(result.queued>0);assert.ok(f.e.pending.size<=100);assert.ok(f.e.records.size<=100);
   total+=result.queued;
-  await f.e.tick();f.advance();await f.e.tick();
+  await drain(f.e);f.advance();await drain(f.e);
   assert.equal(f.e.pending.size,0);assert.equal(f.e.fault,'');
  }
  assert.equal(total,250);assert.equal(rounds,3);
@@ -1698,4 +1701,35 @@ test('väntande visningskontroll startar ingen ny kontroll direkt (ingen loop)',
  assert.equal(f.api.calls.length,0,'inget flyttas medan svaret är okänt');
  const ticks=f.debugs.filter(t=>/^tick pending/.test(t)).length;
  assert(ticks<=2,'samma tick-rad skrivs inte om och om igen: '+ticks);
+});
+
+/* 1.0.51: ett mejl i taget. Varje flytt är klar (kvitterad) och Thunderbird har
+   fått en kort paus innan nästa mejl flyttas. */
+test('ett mejl i taget: en flytt per kontroll, aldrig två samtidigt, paus innan nästa',async()=>{
+ const f=fixture({moveMode:'direct'});f.e.hooks.moveGapMs=1000;
+ const kicks=[];f.e.hooks.kick=d=>kicks.push(d||0);
+ f.messages.clear();for(const id of [21,22,23])f.messages.set(id,msg(id));
+ let overlap=0;const move=f.api.messages.move;
+ f.api.messages.move=async(...a)=>{if(f.e.inflight.size!==1)overlap++;return move(...a);};
+ for(const id of [21,22,23])assert(await f.e.enqueue(f.messages.get(id)));
+ kicks.length=0;
+ await f.e.tick();
+ assert.equal(f.api.calls.length,1,'första kontrollen flyttar bara ett mejl');
+ assert.equal(kicks.at(-1),1000,'nästa kontroll bokas efter pausen');
+ await f.e.tick();
+ assert.equal(f.api.calls.length,1,'för tidig kontroll flyttar inget');
+ assert(kicks.at(-1)>0&&kicks.at(-1)<=1000,'den för tidiga kontrollen skjuts upp');
+ f.advance(1000);await f.e.tick();assert.equal(f.api.calls.length,2);
+ f.advance(1000);await f.e.tick();assert.equal(f.api.calls.length,3);
+ assert.equal(overlap,0,'aldrig två flyttar samtidigt');
+ assert.equal(f.e.stats.moved,3);assert.equal(f.e.pending.size,0);assert.equal(f.e.fault,'');
+});
+test('ett mejl i taget: pågår en flytt startar ingen annan',async()=>{
+ const f=fixture({moveMode:'direct'});f.messages.set(31,msg(31));
+ await f.e.enqueue(f.messages.get(31));
+ f.e.inflight.set(999,{record:{},resolve(){},confirmed:false});
+ await f.e.process(f.e.pending.get(31),f.e.epoch);
+ assert.equal(f.api.calls.length,0,'ingen andra flytt medan en pågår');
+ assert.equal(f.e.pending.get(31)?.record.stage,'pending','mejlet väntar kvar');
+ f.e.inflight.delete(999);await f.e.tick();assert.equal(f.api.calls.length,1);
 });

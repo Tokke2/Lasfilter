@@ -9,7 +9,7 @@ class Engine {
   this.api=api;this.config=config;this.hooks=hooks;this.now=hooks.now||Date.now;
   this.pending=new Map();this.records=new Map();this.inflight=new Map();this.done=new Set();
   this.failure=null;this.faultHolds=new Map();this.folderAccounts=new Map();this.incidentSerial=0;
-  this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;this.tickSerial=0;this.tickToken=0;
+  this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;this.tickSerial=0;this.tickToken=0;this.moveCalls=0;this.lastMoveAt=0;
   /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
      väntetid i stället för att hela motorn stoppas. */
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
@@ -606,6 +606,7 @@ class Engine {
    let wouldQueue=0,trialNew=0;
    for(const folder of folders){
     if(!this.enabled())break;
+    await this.waitMoveIdle();
     if(this.routeHeld(folder.id,rule.target,folder.accountId))continue;
     const isInbox=this.inboxFolder(folder);
     const folderDirect=rf==='read'?false:rf==='both'||rf==='unread'?true:(direct||(includeInboxUnread&&this.config.newInboxDirect&&isInbox));
@@ -660,7 +661,7 @@ class Engine {
           // ends). Defer overflow rather than busy-waiting 15 seconds per mail.
           if(this.pending.size&&[...this.pending.values()].every(j=>j.waitingWindow))break;
           if(!this.busy)await this.tick();
-          else await new Promise(r=>setTimeout(r,40));
+          await new Promise(r=>setTimeout(r,40));
          }
         }
         if(this.records.size>=C.LIMITS.queue){deferred++;continue;}
@@ -741,10 +742,14 @@ class Engine {
  }
  async tick(){
   if(this.busy||!this.enabled()||!this.pending.size)return;
+  /* Ett mejl i taget: efter en flytt får Thunderbird en kort paus innan nästa
+     kontroll får flytta. Kommer en kontroll för tidigt skjuts den upp. */
+  const gap=this.moveGap(),since=this.now()-this.lastMoveAt;
+  if(gap&&this.lastMoveAt&&since>=0&&since<gap){this.hooks.kick?.(gap-since);return;}
   /* Varje kontroll får en egen biljett. Släpper vakten en kontroll som hängt
      sig får den gamla inte nollställa "upptagen" för en ny kontroll. */
   const token=this.tickToken=++this.tickSerial;
-  this.busy=true;const epoch=this.epoch;this.lastCheck=this.now();
+  this.busy=true;const epoch=this.epoch;this.lastCheck=this.now();let moved=false;
   try{
    const jobs=[...this.pending.values()];
    const allDirect=this.config.moveMode==='direct'||jobs.every(j=>{
@@ -775,7 +780,10 @@ class Engine {
     if(!direct&&shown.has(job.id)){job.hiddenSince=null;continue;}
     if(!direct&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
+    const callsBefore=this.moveCalls;
     await this.process(job,epoch,batchState);
+    /* Högst en flytt per kontroll. Nästa mejl tas i nästa kontroll, efter pausen. */
+    if(this.moveCalls!==callsBefore){moved=true;break;}
    }
   }catch(error){
    if(error?.phase==='display_check'){this.deferDisplay(error);return;}
@@ -791,9 +799,18 @@ class Engine {
        oändlighet. Pulsen tar det i stället när väntetiden är slut. */
     const displayOpen=this.now()>=this.displayRetryAt;
     const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
-    if(ready)this.hooks.kick?.();
+    if(moved)this.hooks.kick?.(this.moveGap());
+    else if(ready)this.hooks.kick?.();
    }
   }
+ }
+ /* Paus mellan två flyttar (ms). I tester (ackTimeout satt) är den 0. */
+ moveGap(){return this.hooks.moveGapMs??(this.hooks.ackTimeout!==undefined?0:1000);}
+ /* Svepet letar inte vidare medan en flytt pågår (högst 30 s per väntan). */
+ async waitMoveIdle(){
+  if(this.hooks.ackTimeout!==undefined)return;
+  const start=Date.now();
+  while(this.inflight.size&&this.enabled()&&Date.now()-start<30000)await new Promise(r=>setTimeout(r,50));
  }
  async currentDisplayed(batchState){
   if(batchState&&this.now()-batchState.shownAt<1500)return batchState.shown;
@@ -856,8 +873,10 @@ class Engine {
    // Journalen skrivs FÖRE flytt. Ett osäkert försök återupptas aldrig automatiskt.
    phase='journal_attempt';job.record.stage='attempted';await this.persist({phase:'journal_attempt',called:false});phase='final_gate';
    if(!this.enabled()||epoch!==this.epoch||job.record.rulesVersion!==this.config.rulesVersion||await this.hooks.windowOpen?.(latest)||(before&&(await this.displayed(true)).has(job.id))){job.record.stage='pending';job.hiddenSince=null;await this.persist();return;}
+   /* Aldrig två flyttar samtidigt. Pågår redan en väntar det här mejlet kvar. */
+   if(this.inflight.size){job.record.stage='pending';job.hiddenSince=null;await this.persist();return;}
    let resolve;const ack=new Promise(r=>resolve=r);
-   op={record:job.record,resolve,confirmed:false};this.inflight.set(job.id,op);
+   op={record:job.record,resolve,confirmed:false};this.inflight.set(job.id,op);this.moveCalls++;
    this.done.add(job.record.key);this.trimDone();called=true;
    phase='move_call';await this.withTimeout(this.api.messages.move([job.id],job.record.target,{isUserAction:true}),20000);
    phase='move_receipt';
@@ -889,7 +908,7 @@ class Engine {
     if(!called&&await this.isolate(error,context))return;
     this.stop(called?'uncertain_move':this.fault==='storage_error'?'storage_error':'move_error',{...context,phase:error.phase||phase,reason:H.reason(error),called});
    }
-  }finally{this.change();}
+  }finally{if(called)this.lastMoveAt=this.now();this.change();}
  }
  trimDone(){while(this.done.size>4096)this.done.delete(this.done.values().next().value);}
 }

@@ -2100,3 +2100,18 @@ test('loopspärr: fler än 20 kontroller på 2 sekunder ger 2 s paus och en logg
  assert.equal(delays[24],2000,'en snurrande loop bromsas');
  assert.equal(app.logs.filter(x=>/loopsparr/.test(x.data?.detail||'')).length,1,'loggas en gång');
 });
+
+test('ett mejl i taget: kick med paus väntar, utan paus körs direkt',async()=>{
+ const {app,tick}=await loadBackground();
+ await tick.flush(50);app.engine.tick=async()=>{};
+ /* Kör timers en i taget tills just kick-timern har körts; mät hur lång tid det tog. */
+ const fired=async delay=>{
+  app.kickTimes=[];if(app.kickTimer){tick.clearTimeout(app.kickTimer);app.kickTimer=null;}
+  const start=tick.now();app.kick(delay);assert(app.kickTimer,'kick bokar en kontroll');
+  for(let i=0;i<500&&app.kickTimer;i++)await tick.flush(1);
+  assert.equal(app.kickTimer,null,'kontrollen kördes');return tick.now()-start;
+ };
+ assert(await fired(1000)>=1000,'nästa flytt väntar på pausen');
+ assert.equal(await fired(0),0,'utan paus körs kontrollen direkt');
+ const long=await fired(10*60000);assert(long>=60000&&long<=60000,'pausen är högst en minut: '+long);
+});

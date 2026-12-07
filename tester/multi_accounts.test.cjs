@@ -1,5 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const C=require('../addon/core.js'),Engine=require('../addon/engine.js'),F=require('../addon/filters.js');
+/* Ett mejl i taget (1.0.51): varje kontroll flyttar högst ett mejl. */
+const drain=async(e,max=1000)=>{for(let i=0;i<max&&e.pending.size;i++){const n=e.moveCalls;await e.tick();if(e.moveCalls===n)break;}};
 const raw=()=>({id:'multi',name:'Shared invoices',enabled:true,scope:'account',source:'a-in',sourceAccount:'a',sourceAccounts:['a','b'],target:'shared',match:'all',conditions:[{field:'domain',op:'equals',value:'example.se'}],readFilter:'read',unreadAction:'keep',openTiming:'before'});
 const msg=(id,account='a',read=true)=>({id,read,folder:{id:account+'-in',accountId:account},author:'Test <test@example.se>',subject:'Invoice',size:500,date:new Date('2026-10-01'),headerMessageId:'multi-'+id+'@example.invalid'});
 function fixture({dryRun=false,targetAccount='c'}={}){
@@ -50,7 +52,7 @@ test('sweep unions only selected accounts, excludes special folders and common d
  const folders=(await f.e.ruleFolders(r)).folders;assert.deepEqual(folders.map(x=>x.id),['a-in','a-sub','b-in','b-sub']);
  const result=await f.e.sweepRule(r,{force:true});assert.equal(result.queued,2);assert(!f.queries.some(x=>x.startsWith('c-')||x.includes('junk')||x==='shared'));
  assert.deepEqual([...f.e.pending.values()].map(j=>[j.record.source,j.record.target]),[['a-in','shared'],['b-in','shared']]);
- await f.e.tick();assert.equal(f.calls.length,2);assert(f.calls.every(x=>x.target==='shared'));assert(f.messages.has(3));
+ await drain(f.e);assert.equal(f.calls.length,2);assert(f.calls.every(x=>x.target==='shared'));assert(f.messages.has(3));
 });
 test('live read event from second account journals actual folder and moves after closure gate',async()=>{
  const f=fixture();assert(await f.e.readChanged(f.messages.get(2),{read:true},{read:false}));assert.equal(f.e.pending.get(2).record.source,'b-in');
@@ -83,7 +85,7 @@ test('combined source accounts are not subject to the old count brake',async()=>
  const f=fixture();f.e.config.brake=true;f.e.hooks.brakeLimit=()=>{throw Error('obsolete hook must not run');};
  for(let i=1;i<=80;i++)f.messages.set(i,msg(i,i%2?'a':'b'));
  const result=await f.e.sweepRule(f.e.config.rules[0],{force:true});assert.equal(result.queued,80);assert.equal(result.held,undefined);
- await f.e.tick();assert.equal(f.calls.length,80);assert.equal(f.e.fault,'');
+ await drain(f.e);assert.equal(f.calls.length,80);assert.equal(f.e.fault,'');
 });
 test('global queue limit stays at 100 across selected accounts',async()=>{
  const f=fixture();f.messages.clear();for(let i=1;i<=101;i++)f.messages.set(i,msg(i,i%2?'a':'b'));
@@ -103,7 +105,7 @@ test('newly added account is never selected implicitly',async()=>{
 test('year destination is shared and created once across selected source accounts',async()=>{
  const f=fixture();f.e.config.rules[0].yearFolders=true;let created=0;
  f.api.folders.create=async(parent,name)=>{created++;const folder={id:parent+'-'+name,name,accountId:'c'};f.nodes.set(folder.id,folder);return folder;};
- await f.e.sweepRule(f.e.config.rules[0],{force:true});assert.equal(created,1);assert.deepEqual([...f.e.pending.values()].map(j=>j.record.target),['shared-2026','shared-2026']);await f.e.tick();assert.equal(f.calls.length,2);assert(f.calls.every(c=>c.target==='shared-2026'));
+ await f.e.sweepRule(f.e.config.rules[0],{force:true});assert.equal(created,1);assert.deepEqual([...f.e.pending.values()].map(j=>j.record.target),['shared-2026','shared-2026']);await drain(f.e);assert.equal(f.calls.length,2);assert(f.calls.every(c=>c.target==='shared-2026'));
 });
 test('existing branch conditions still choose shared branch targets for either account',async()=>{
  const f=fixture();f.e.config.rules[0].branches=[{condition:{field:'subject',op:'contains',value:'Invoice'},target:'c-sub'}];await f.e.sweepRule(f.e.config.rules[0],{force:true});assert.deepEqual([...f.e.pending.values()].map(j=>j.record.target),['c-sub','c-sub']);

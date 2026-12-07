@@ -1068,14 +1068,32 @@ App.openSourceReader=async(message,record)=>{
    if(!await App.windowStillOpen(tab.id))break;
    await new Promise(r=>setTimeout(r,250));
   }
- }catch(error){abandoned=true;App.readerFailure={phase,reason:typeof LasHealth!=='undefined'?LasHealth.reason(error):'api_error'};}
+ }catch(error){abandoned=true;App.readerFailure={phase,reason:typeof LasHealth!=='undefined'?LasHealth.reason(error):error?.name==='TimeoutError'?'timeout':'api_error'};}
  if(Number.isSafeInteger(created?.id))try{await App.windowCall(B.windows.remove(created.id));if(entry?.tabId!==null)App.windowClosed(entry.tabId);}catch{}
  if(token)App.readers.delete(token);
  return null;
 };
 
+/* Läsfönstret svarade inte i tid (Thunderbird var upptaget). Ingen flytt har
+   startat, så mejlet får vänta och provas igen: 1, 2, 5 och 10 minuter. Först
+   efter fyra försök i rad stoppas bevakningen som förut. Bara tidsgränser –
+   andra fel stoppar direkt. Gäller bara den här sessionen. */
+App.readerTimeouts=new Map();
+App.READER_RETRY_MS=[60000,120000,300000,600000];
+App.readerTimeoutDefer=(record,failure)=>{
+ if(failure?.reason!=='timeout'||!['reader_identity','reader_body','reader_create'].includes(failure?.phase)||!record?.key)return false;
+ const count=(App.readerTimeouts.get(record.key)?.count||0)+1;
+ if(count>App.READER_RETRY_MS.length){App.readerTimeouts.delete(record.key);return false;}
+ const wait=App.READER_RETRY_MS[count-1];
+ App.readerTimeouts.set(record.key,{count,until:Date.now()+wait});
+ App.log('debug',0,'fore flytt: lasfonstret svarade inte i tid ('+failure.phase+') - inget flyttat, forsok '+count+' av '+App.READER_RETRY_MS.length+', nytt forsok om '+Math.round(wait/60000)+' min');
+ return true;
+};
 App.beforeMove=async(message,record)=>{
  if(!App.engine?.enabled()||App.engine.config.dryRun)return false;
+ for(const key of App.readerTimeouts.keys())if(!App.engine?.records?.has(key))App.readerTimeouts.delete(key);
+ const retry=App.readerTimeouts.get(record.key);
+ if(retry&&Date.now()<retry.until)return false;
  // Closed-window receipts are session-only. After a restart we verify/open the
  // source again; a saved flag alone never authorises a move.
  for(const key of App.beforeWindows.keys())if(!App.engine?.records?.has(key))App.beforeWindows.delete(key);
@@ -1090,7 +1108,11 @@ App.beforeMove=async(message,record)=>{
  try{
   const tab=await App.openSourceReader(message,record);
   if(tab?.deferred)return false;
-  if(!tab){App.engine?.stop('window_error',{...App.readerFailure,called:false,source:record.source||'',target:record.target||'',ruleId:record.ruleId||''});return false;}
+  if(!tab){
+   if(App.readerTimeoutDefer(record,App.readerFailure))return false;
+   App.engine?.stop('window_error',{...App.readerFailure,called:false,source:record.source||'',target:record.target||'',ruleId:record.ruleId||''});return false;
+  }
+  App.readerTimeouts.delete(record.key);
   App.beforeWindows.set(record.key,{tabId:tab.id,confirmed:true,closed:!App.mailWindows.has(tab.id)});
   App.log('debug',0,'fore flytt: vantar tills mejlfonstret stangs');return false;
  }finally{App.openingWindow=false;}

@@ -222,6 +222,19 @@ const I18N={
   donationScan:"Öppna Swish på mobilen och välj Skanna. Kontrollera mottagare och belopp i Swish innan du godkänner. Belopp och meddelandet SortBro kan ändras där.",
   donationPrivacy:"Swish-QR-koden skapas lokalt. Mottagare och länkar är fasta i appen. Betalningen görs hos Swish, PayPal eller Ko-fi; SortBro tar inte emot betaluppgifter och kan inte se om en gåva har betalats. Externa tjänster har egna villkor och integritetspolicyer.",
   donationClose:"Stäng",
+  openLogBtn:"Visa logg",
+  logViewTitle:"Logg",
+  logViewHelp:"Inga mejltexter. Loggen kan innehålla regelnamn och domäner; granska den innan du delar den.",
+  logViewErrors:"Fellogg",
+  logViewTech:"Teknisk logg",
+  logViewCopy:"Kopiera",
+  logViewSave:"Spara som…",
+  logViewRefresh:"Uppdatera",
+  logViewLoading:"Hämtar loggen…",
+  logViewUpdated:"Hämtad {time}. Tryck Uppdatera för senaste raderna.",
+  logViewFailed:"Loggen kunde inte hämtas. Försök igen med Uppdatera.",
+  logViewCopied:"Loggen är kopierad.",
+  logViewManual:"Kopiering är inte tillåten här. Texten är markerad – tryck Ctrl+C (Mac: ⌘C).",
   donationOther:"Andra sätt att stödja",
   donationExternal:"Öppna PayPal eller Ko-fi med respektive knapp. Belopp väljer du hos PayPal eller Ko-fi – Swish-beloppet följer inte med.",
   donationPaypal:"Öppna PayPal ↗",
@@ -1142,6 +1155,19 @@ const I18N={
   donationScan:"Open Swish on your phone and select Scan. Check the recipient and amount in Swish before approving. You can change the amount and the message SortBro there.",
   donationPrivacy:"The Swish QR code is generated locally. Recipients and links are fixed in the app. Payment takes place with Swish, PayPal or Ko-fi; SortBro receives no payment details and cannot tell whether a gift has been paid. External services have their own terms and privacy policies.",
   donationClose:"Close",
+  openLogBtn:"Show log",
+  logViewTitle:"Log",
+  logViewHelp:"No message text. The log may contain rule names and domains; review it before sharing.",
+  logViewErrors:"Error log",
+  logViewTech:"Technical log",
+  logViewCopy:"Copy",
+  logViewSave:"Save as…",
+  logViewRefresh:"Refresh",
+  logViewLoading:"Loading the log…",
+  logViewUpdated:"Loaded {time}. Press Refresh for the latest lines.",
+  logViewFailed:"The log could not be loaded. Try again with Refresh.",
+  logViewCopied:"The log has been copied.",
+  logViewManual:"Copying is not allowed here. The text is selected – press Ctrl+C (Mac: ⌘C).",
   donationOther:"More ways to support",
   donationExternal:"Open PayPal or Ko-fi using its button. Choose the amount on PayPal or Ko-fi – the Swish amount is not carried over.",
   donationPaypal:"Open PayPal ↗",
@@ -4137,6 +4163,7 @@ for(const button of (document.querySelectorAll?.('.log-sort')||[]))button.addEve
  else{logSort.key=key;logSort.dir=key==='time'?'desc':'asc';}
  renderActivity();
 });
+
 handle('copyErrorsSelect','click',selectErrorText);
 handle('copyErrorsHide','click',()=>{
  $('copyErrorsFallback').hidden=true;$('copyErrorsText').value='';$('copyErrors').focus();
@@ -4145,6 +4172,59 @@ handle('exportErrorLog','click',async()=>{
  const file=paths().logs+'sortbro-fellogg.txt';
  await download(await rpc('exportErrorLog'),file,'text/plain',true);
  toast(T('logExported').replace('{path}',file));
+});
+/* Visa logg: öppnar fellogg eller teknisk logg direkt i appen. Bara läsning –
+   inget rensas och inget skickas någonstans. */
+let logView={kind:'errors',focus:null,loading:false};
+async function loadLogView(){
+ if(logView.loading)return;
+ logView.loading=true;const field=$('logViewText');
+ for(const [id,kind] of [['logViewErrors','errors'],['logViewTech','technical']])$(id).setAttribute('aria-pressed',String(logView.kind===kind));
+ field.value='';$('logViewStatus').textContent=T('logViewLoading');
+ try{
+  const text=await rpc(logView.kind==='errors'?'exportErrorLog':'exportTextLog');
+  if($('logModal').hidden)return;
+  field.value=String(text??'');field.scrollTop=0;
+  $('logViewStatus').textContent=T('logViewUpdated').replace('{time}',new Date().toLocaleTimeString(state?.prefs?.lang==='en'?'en-GB':'sv-SE'));
+ }catch{field.value='';$('logViewStatus').textContent=T('logViewFailed');}
+ finally{logView.loading=false;}
+}
+function openLogView(kind='errors'){
+ if(!$('logModal').hidden||document.querySelector('.shell').inert)return false;
+ logView.kind=kind;logView.focus=document.activeElement;
+ document.querySelector('.shell').inert=true;$('logModal').hidden=false;
+ $('logViewClose').focus();loadLogView();return true;
+}
+function closeLogView(){
+ if($('logModal').hidden)return;
+ $('logModal').hidden=true;$('logViewText').value='';document.querySelector('.shell').inert=false;
+ const focus=logView.focus;logView.focus=null;
+ if(focus?.isConnected&&!focus.closest('[hidden],[inert]'))focus.focus();else $('openLog').focus();
+ retrySenderPrefill();
+}
+for(const id of ['openLog','openLogActivity','openLogSettings'])handle(id,'click',()=>openLogView('errors'));
+handle('logViewErrors','click',()=>{logView.kind='errors';loadLogView();});
+handle('logViewTech','click',()=>{logView.kind='technical';loadLogView();});
+handle('logViewRefresh','click',loadLogView);
+handle('logViewSave','click',()=>saveLogCopy(logView.kind));
+handle('logViewCopy','click',async()=>{
+ const field=$('logViewText');if(!field.value)return;
+ if(await writeErrorClipboard(field.value))toast(T('logViewCopied'));
+ else{field.focus();field.select();field.scrollTop=0;toast(T('logViewManual'));}
+});
+handle('logViewClose','click',closeLogView);
+handle('logModal','click',event=>{if(event.target===$('logModal'))closeLogView();});
+handle('logModal','keydown',event=>{
+ if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeLogView();return;}
+ if(event.key!=='Tab')return;
+ const items=modalFocusItems($('logModal')).concat([$('logViewText')]).filter((n,i,a)=>a.indexOf(n)===i);
+ const ordered=[...$('logModal').querySelectorAll('button,textarea')].filter(n=>items.includes(n)&&!n.disabled);
+ const first=ordered[0],last=ordered.at(-1);
+ if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+});
+document.addEventListener('focusin',event=>{
+ if(!$('logModal').hidden&&!$('logModal').contains(event.target))$('logViewClose').focus();
 });
 handle('exportLog','click',async()=>{
  const file=paths().logs+'sortbro-tekniklogg-'+new Date().toISOString().slice(0,10)+'.json';

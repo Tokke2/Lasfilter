@@ -208,6 +208,7 @@
             </button>
             <button id="pause" class="button secondary">Pausa</button
             ><button id="mode" class="button primary">Slå på flytt</button>
+            <button id="openLog" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
             <button
               id="clearFault"
               class="button primary"
@@ -1158,6 +1159,7 @@ order@fortnox.se, nyheter@klarna.se"
                   Inga ämnesrader, avsändaradresser eller mejltexter sparas här.
                 </p>
               </div>
+              <button id="openLogActivity" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
               <button id="copyErrors" type="button" class="button secondary" data-i18n="copyErrorsBtn" aria-describedby="copyErrorsHelp">Kopiera alla fel</button>
               <button id="clearErrors" type="button" class="button secondary" data-i18n="clearErrorsBtn" aria-describedby="clearErrorsHelp"><svg class="btn-icon" aria-hidden="true" focusable="false"><use href="#i-clear"></use></svg><span data-i18n="clearErrorsBtn">Rensa åtgärdade fel</span></button>
               <button id="saveErrorAs" type="button" class="button secondary" data-i18n="saveErrorAsBtn" aria-describedby="saveLogAsHelp">Spara fellogg som…</button>
@@ -1441,6 +1443,7 @@ order@fortnox.se, nyheter@klarna.se"
                   <h3 id="logLocationTitle" data-i18n="logLocationTitle">Välj plats för en loggkopia</h3>
                   <p id="logLocationHelp" class="muted" data-i18n="logLocationHelp">Välj mapp och filnamn i spara-dialogen, till exempel Dokument → Lasfilter → logs. Detta gäller bara den manuella kopian. Automatisk loggning fortsätter i Thunderbirds hämtningsmapp under Lasfilter/logs. En valfri permanent automatisk loggmapp kan inte väljas i detta tillägg.</p>
                   <div class="log-copy-actions">
+                    <button id="openLogSettings" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
                     <button id="saveErrorAsSettings" type="button" class="button secondary" data-i18n="saveErrorAsBtn" aria-describedby="logLocationHelp">Spara fellogg som…</button>
                     <button id="saveLogAsSettings" type="button" class="button secondary" data-i18n="saveLogAsBtn" aria-describedby="logLocationHelp">Spara logg som…</button>
                   </div>
@@ -1946,6 +1949,25 @@ order@fortnox.se, nyheter@klarna.se"
           <button id="senderSave" type="button" class="button primary">Spara ändringen</button>
           <button id="senderRun" type="button" class="button secondary" data-i18n="senderSaveRun">Spara och kör regeln nu</button>
           <button id="senderCancel" type="button" class="button secondary" data-i18n="cancelBtn">Avbryt</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="logModal" class="modal" hidden>
+      <section class="modal-card log-dialog" role="dialog" aria-modal="true" aria-labelledby="logViewTitle" aria-describedby="logViewHelp" tabindex="-1">
+        <h2 id="logViewTitle" data-i18n="logViewTitle">Logg</h2>
+        <p id="logViewHelp" class="muted" data-i18n="logViewHelp">Inga mejltexter. Loggen kan innehålla regelnamn och domäner; granska den innan du delar den.</p>
+        <div class="log-view-tabs" role="group" aria-labelledby="logViewTitle">
+          <button id="logViewErrors" type="button" class="button secondary" aria-pressed="true" data-i18n="logViewErrors">Fellogg</button>
+          <button id="logViewTech" type="button" class="button secondary" aria-pressed="false" data-i18n="logViewTech">Teknisk logg</button>
+        </div>
+        <textarea id="logViewText" readonly rows="16" spellcheck="false" aria-labelledby="logViewTitle" aria-describedby="logViewStatus"></textarea>
+        <p id="logViewStatus" class="muted" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button id="logViewCopy" type="button" class="button primary" data-i18n="logViewCopy">Kopiera</button>
+          <button id="logViewSave" type="button" class="button secondary" data-i18n="logViewSave">Spara som…</button>
+          <button id="logViewRefresh" type="button" class="button secondary" data-i18n="logViewRefresh">Uppdatera</button>
+          <button id="logViewClose" type="button" class="button secondary" data-i18n="donationClose">Stäng</button>
         </div>
       </section>
     </div>

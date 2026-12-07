@@ -1350,6 +1350,33 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
  w.LasDemo.request=healthRequest;w.LasDemo.setState(healthBefore);w.applyLanguage('sv');await w.refresh();
  check(el('healthGuide').hidden,'guiden döljs när inga incidenter finns');
 
+ /* Visa logg (1.0.53): loggen öppnas direkt i appen. */
+ {
+  w.applyLanguage('sv');el('tab-dashboard')?.click?.();
+  check(!!el('openLog')&&el('openLog').closest('.run-actions'),'Visa logg finns bland knapparna på översikten, även när motorn är stoppad');
+  check(!!el('openLogActivity')&&!!el('openLogSettings'),'Visa logg finns också under Aktivitet och Inställningar');
+  const logReq=w.LasDemo.request;const logCalls=[];w.LasDemo.request=async m=>{logCalls.push(m.type);return logReq(m);};
+  el('openLog').focus();el('openLog').click();
+  check(!el('logModal').hidden&&doc.querySelector('.shell').inert,'loggen öppnas som dialog och blockerar bakgrunden');
+  check(el('logModal').querySelector('[role="dialog"]').getAttribute('aria-labelledby')==='logViewTitle','loggdialogen har tillgängligt namn');
+  await until(()=>/SAMLAD FELLOGG/.test(el('logViewText').value),'felloggen visas i dialogen');
+  check(el('logViewErrors').getAttribute('aria-pressed')==='true'&&el('logViewTech').getAttribute('aria-pressed')==='false','fellogg är vald först');
+  check(el('logViewText').readOnly,'loggtexten går inte att ändra');
+  el('logViewTech').click();
+  await until(()=>/TEKNISK APPLOGG/.test(el('logViewText').value),'teknisk logg visas efter byte');
+  check(el('logViewTech').getAttribute('aria-pressed')==='true','teknisk logg markeras som vald');
+  check(logCalls.includes('exportErrorLog')&&logCalls.includes('exportTextLog')&&logCalls.every(t=>['exportErrorLog','exportTextLog'].includes(t)),'att visa loggen läser bara, inga ändrande anrop');
+  w.applyLanguage('en');check(el('logViewRefresh').textContent==='Refresh'&&el('openLog').textContent==='Show log','loggdialogen översätts till engelska');w.applyLanguage('sv');
+  el('logModal').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  check(el('logModal').hidden&&!doc.querySelector('.shell').inert&&doc.activeElement===el('openLog'),'Escape stänger loggen och återställer fokus');
+  check(el('logViewText').value==='','stängd dialog håller ingen loggtext kvar');
+  el('openLog').click();el('logModal').click();
+  check(el('logModal').hidden,'klick utanför stänger loggen');
+  el('openLog').click();el('logViewClose').click();
+  check(el('logModal').hidden&&doc.activeElement===el('openLog'),'Stäng stänger loggen');
+  w.LasDemo.request=logReq;
+ }
+
  /* Låt sista klickets löfteskedja bli klar innan fönstret rivs: annars kan en
     kvittentext skrivas efter stängningen och ge ett falskt skriptfel. */
  await sleep(400);

@@ -2115,3 +2115,33 @@ test('ett mejl i taget: kick med paus väntar, utan paus körs direkt',async()=>
  assert.equal(await fired(0),0,'utan paus körs kontrollen direkt');
  const long=await fired(10*60000);assert(long>=60000&&long<=60000,'pausen är högst en minut: '+long);
 });
+
+/* 1.0.53: Thunderbird hann inte skapa läsfönstret (window_error, reader_create,
+   timeout). Ingen flytt hade startat – mejlet ska vänta och provas igen, inte
+   stoppa hela bevakningen. */
+test('före: läsfönster som inte hinner skapas väntar och provas igen, utan stopp',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);
+ const record={key:'job',ruleId:'r1'};e.records.set('job',record);
+ const create=api.windows.create;let hang=true;
+ api.windows.create=args=>hang?new Promise(()=>{}):create(args);
+ assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);
+ assert.equal(e.fault,'','en långsam Thunderbird stoppar inte bevakningen');
+ assert.equal(app.readerTimeouts.get('job').count,1);
+ assert(app.logs.some(x=>/svarade inte i tid \(reader_create\)/.test(x.data?.detail||'')),'väntan loggas');
+ /* Före väntetiden: inget nytt fönster. */
+ const before=w.opened.length;
+ assert.equal(await tick.settle(app.beforeMove(w.message,record),50),false);assert.equal(w.opened.length,before);
+ /* Efter väntetiden svarar Thunderbird: fönstret öppnas och väntan nollställs. */
+ hang=false;tick.advance(61000);
+ assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);
+ assert.equal(e.fault,'');assert(app.beforeWindows.get('job')?.confirmed);assert.equal(app.readerTimeouts.has('job'),false);
+});
+test('före: fyra tidsgränser i rad stoppar som förut, andra fel stoppar direkt',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);
+ const record={key:'job',ruleId:'r1'};e.records.set('job',record);
+ api.windows.create=()=>new Promise(()=>{});
+ for(let i=0;i<4;i++){assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);assert.equal(e.fault,'','försök '+(i+1)+' väntar');tick.advance(11*60000);}
+ assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);
+ assert.equal(e.fault,'window_error','femte tidsgränsen stoppar');
+ assert.equal(app.readerFailure.reason,'timeout');
+});

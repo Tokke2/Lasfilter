@@ -6,6 +6,11 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.53
+
+- **Visa logg direkt i appen.** Knappen **Visa logg** finns på översikten (även när bevakningen är stoppad), under Aktivitet och i Inställningar. Där kan du växla mellan fellogg och teknisk logg, kopiera, spara eller uppdatera. Att visa loggen ändrar ingenting.
+- **Långsamt läsfönster stoppar inte längre bevakningen.** Om Thunderbird inte hinner öppna SortBros läsfönster väntar mejlet och provas igen efter 1, 2, 5 och 10 minuter. Ingen flytt har startat. Först om det misslyckas fyra gånger i rad stoppas bevakningen som förut. Andra fönsterfel stoppar direkt, precis som tidigare.
+
 ## Nyheter i 1.0.52
 
 - **Svepet köar alla andra mejl medan ett flyttas.** Flyttarna går fortfarande ett i taget med 1 sekunds paus, men svepet väntar inte längre på varje flytt. Kön rymmer 100 mejl åt gången. Resten tas när det blir plats eller i nästa svep.

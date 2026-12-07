@@ -161,6 +161,7 @@ globalThis.LasDemo=(()=>{
    case 'catchUp':data={scanned:5,queued:2};state.queued+=2;break;
    case 'export':data={format:'lasfilter-rules',app:'SortBro',version:1,exported:new Date().toISOString(),rules:state.config.rules,folders};break;
    case 'exportErrorLog':data=LasCore.errorLogText(state.logs,{version:'demo',tbVersion:'demo'});break;
+   case 'exportTextLog':data='SORTBRO – TEKNISK APPLOGG (förhandsvisning)\r\n\r\n'+state.logs.map(l=>new Date(l.at||Date.now()).toISOString()+'\t'+(l.name||'')+'\t'+(l.count??0)+'\t'+(l.data?.detail||'')).join('\r\n');break;
    case 'exportLog':data={format:'lasfilter-technical-log',version:1,events:state.logs};break;
    case 'import':{
     const b=m.backup;

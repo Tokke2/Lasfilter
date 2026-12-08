@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.63
+
+- Läsfönstret: knappen heter nu ”Stäng och flytta” – mejlet flyttas direkt när du stänger.
+
 ## Nyheter i 1.0.62
 
 - Stänger du läsfönstret flyttas just det mejlet direkt – före resten av kön.
@@ -246,14 +250,14 @@ Textvisningen och stängningsspärren testas automatiskt, men din Thunderbird-/I
 
 ### Stängknapp och paus för nya läsfönster
 
-När texten har visats och kvitterats heter knappen **Stäng och flytta när övriga visningar är stängda**. Den stänger samma fönster som tidigare; flyttspärren, kontrollen av andra visningar och tvåsekundersväntan är oförändrade. Om texten inte kan visas står det bara **Stäng mejlet**, och ingen flytt godkänns.
+När texten har visats och kvitterats heter knappen **Stäng och flytta**. När du stänger flyttas just det mejlet direkt, före resten av kön (efter cirka två sekunder, och bara om mejlet inte är öppet någon annanstans). Om texten inte kan visas står det bara **Stäng mejlet**, och ingen flytt godkänns.
 
 Under **Pausa nya läsfönster** i läsfönstret eller **Inställningar → Sortering & säkerhet** finns tre val:
 
 - **15 minuter** eller **1 timme:** visar en sluttid och återupptar automatiskt när tiden gått ut, även efter datorvila eller omstart.
 - **Tills jag fortsätter:** ligger kvar tills du trycker **Fortsätt med nya läsfönster**.
 
-Att välja en längd sparar inget förrän du trycker **Pausa nya fönster**. Pausen gäller nya **Före-fönster**: mejl som ännu väntar på visning ligger kvar och flyttas inte i stället för att öppnas. Ett redan öppnat mejl kan avslutas och flyttas efter att du stängt det och övriga visningar är stängda. Övrig sortering och det uttryckliga Efter-läget påverkas inte. För att stoppa all sortering använder du den vanliga **Pausa**-knappen.
+Att välja en längd sparar inget förrän du trycker **Pausa nya fönster**. Pausen gäller nya **Före-fönster**: mejl som ännu väntar på visning ligger kvar och flyttas inte i stället för att öppnas. Ett redan öppnat mejl flyttas direkt när du stänger det. Övrig sortering och det uttryckliga Efter-läget påverkas inte. För att stoppa all sortering använder du den vanliga **Pausa**-knappen.
 
 En synlig pausrad med **Fortsätt** finns i huvudgränssnittet även om du har stängt läsfönstret. Pausen lagras separat och ändrar varken regler, deras version, globala bevakningspausen eller osparade utkast. Veckobackupens rytm påverkas inte.
 

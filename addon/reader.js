@@ -67,7 +67,7 @@ function mailText(parts){
   if(en){
    $('close').textContent='Close message';$('note').textContent='Safe text view – no remote images or scripts are loaded.';$('body').setAttribute('aria-label','Message text');
    $('readerPauseTitle').textContent='Pause new reading windows';$('readerPauseDurationLabel').textContent='Pause duration';
-   $('readerPauseHelp').textContent='Applies to Before-move windows. Messages waiting for display stay put during the pause. This already-open message may move when you close it and all other views are closed. Other sorting continues.';
+   $('readerPauseHelp').textContent='Applies to Before-move windows. Messages waiting for display stay put during the pause. This message moves as soon as you close the window. Other sorting continues.';
    const labels=['15 minutes','1 hour','Until I resume'];[...$('readerPauseDuration').options].forEach((option,i)=>option.textContent=labels[i]);
    $('readerPauseApply').textContent='Pause new windows';$('readerPauseResume').textContent='Resume new reading windows';
   }
@@ -83,7 +83,7 @@ function mailText(parts){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   if(!$('body').getBoundingClientRect().height)throw Error('not_visible');
   await request('readerReady');ready=true;
-  $('close').textContent=after?(en?'Close message':'Stäng mejlet'):(en?'Close and move once all other views are closed':'Stäng och flytta när övriga visningar är stängda');
+  $('close').textContent=after?(en?'Close message':'Stäng mejlet'):(en?'Close and move':'Stäng och flytta');
   $('readerPauseControls').hidden=false;
   try{window.focus();}catch{}
   $('body').focus();

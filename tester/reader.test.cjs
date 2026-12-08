@@ -35,7 +35,7 @@ test('tom HTML, dold sida och saknat sessionsinnehåll ger synligt fel utan kvit
 });
 test('läsfönstret stöder engelska och förklarar bilagor i klartext',async()=>{
  const {dom,w}=await render([{type:'text/plain',body:'Hello'}],{lang:'en'});
- try{assert.equal(w.document.documentElement.lang,'en');assert.equal(w.document.getElementById('close').textContent,'Close and move once all other views are closed');assert.match(w.document.getElementById('attachments').textContent,/open in Thunderbird.*faktura.pdf/);}finally{dom.window.close();}
+ try{assert.equal(w.document.documentElement.lang,'en');assert.equal(w.document.getElementById('close').textContent,'Close and move');assert.match(w.document.getElementById('attachments').textContent,/open in Thunderbird.*faktura.pdf/);}finally{dom.window.close();}
 });
 test('läsfönstret har låst CSP och kräver ingen nätverks-/fönsterbehörighet',()=>{
  const html=fs.readFileSync(path.join(root,'reader.html'),'utf8'),manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
@@ -44,7 +44,9 @@ test('läsfönstret har låst CSP och kräver ingen nätverks-/fönsterbehörigh
 test('stängtexten beskriver flytten endast efter kvitterad visning',async()=>{
  const good=await render([{type:'text/plain',body:'Läs mig'}]),bad=await render([]);
  try{
-  assert.equal(good.w.document.getElementById('close').textContent,'Stäng och flytta när övriga visningar är stängda');
+  assert.equal(good.w.document.getElementById('close').textContent,'Stäng och flytta');
+  assert.match(good.w.document.getElementById('readerPauseHelp').textContent,/flyttas direkt när du stänger/);
+  assert.doesNotMatch(good.w.document.getElementById('readerPauseHelp').textContent,/övriga visningar/);
   assert.equal(bad.w.document.getElementById('close').textContent,'Stäng mejlet');assert.equal(bad.w.document.getElementById('readerPauseControls').hidden,true);
  }finally{good.dom.window.close();bad.dom.window.close();}
 });

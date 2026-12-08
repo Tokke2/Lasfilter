@@ -3,9 +3,9 @@
     "lasfilter@lokala-verktyg.invalid": {
       "updates": [
         {
-          "version": "1.0.57",
+          "version": "1.0.58",
           "update_link": "https://github.com/Tokke2/Lasfilter/releases/latest/download/SortBro-Thunderbird.xpi",
-          "update_hash": "sha256:bad6fa7e9d864c31ed8d5445f2fa58779367084b0cf2d9de6d17828ba1a84372",
+          "update_hash": "sha256:8e8d94266639025f3df97c47432f92e4ab097fafd0551df1bf9cc3ddeacb684b",
           "update_info_url": "https://github.com/Tokke2/Lasfilter/releases/latest"
         }
       ]

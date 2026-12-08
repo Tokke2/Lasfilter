@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.62
+
+- Stänger du läsfönstret flyttas just det mejlet direkt – före resten av kön.
+
 ## Nyheter i 1.0.61
 
 - **Läsfönstret är öppet tills du gör ett val.** SortBro stänger aldrig sitt läsfönster självt. Det gäller även när Thunderbird är långsamt, när fönstret kommer fram sent eller när visningen inte hann bekräftas. Visas mejltexten senare räknas visningen som bekräftad, och mejlet flyttas när du stänger fönstret. Gick det inte att bekräfta visas mejlet igen efter att du stängt fönstret.

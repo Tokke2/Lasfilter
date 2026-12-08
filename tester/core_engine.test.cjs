@@ -1996,3 +1996,35 @@ test('1.0.60: huvudfönstrets första mejlflik går inte att stänga, andra flik
  assert.equal(f.e.tabClosable({type:'messageDisplay',index:0}),true);
  assert.equal(f.e.tabClosable({type:'content',index:2}),false);
 });
+
+/* 1.0.62: när du stänger läsfönstret flyttas just det mejlet direkt – inte
+   efter att resten av kön har visats. */
+test('1.0.62: stängt läsfönster: mejlet tas först i kön och flyttas efter två sekunder',async()=>{
+ const f=beforeFixture();f.messages.set(2,{...msg(2),read:false});
+ const closed=new Set();f.e.hooks.beforeMove=async(m,record)=>closed.has(record.key);
+ await f.e.enqueue(f.messages.get(2));await f.e.enqueue(f.messages.get(1));
+ await f.e.tick();assert.equal(f.api.calls.length,0);
+ const key1=[...f.e.pending.values()].find(j=>j.id===1).record.key;
+ closed.add(key1);
+ assert.equal(f.e.readerClosed(key1),true);
+ assert.equal([...f.e.pending.keys()][0],1,'mejlet du stängde ligger först');
+ f.advance(2100);await f.e.tick();
+ assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[1],'flyttas direkt, före resten');
+ assert.equal(f.e.pending.has(2),true,'nästa mejl väntar på sitt fönster');
+});
+test('1.0.62: stängt läsfönster i en regel som väntade ger regeln turen direkt',async()=>{
+ const f=beforeFixture();f.e.config.rules.push(C.validateRule({...base(),id:'rule2',name:'Order',target:'other',conditions:[{field:'subject',op:'contains',value:'Order'}],match:'all',unreadAction:'window',openTiming:'before',readFilter:'unread'}));
+ f.messages.set(2,{...msg(2),subject:'Order 5',read:false});
+ const closed=new Set();f.e.hooks.beforeMove=async(m,record)=>closed.has(record.key);
+ await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
+ await f.e.tick();f.advance(61000);await f.e.tick();
+ assert.deepEqual(f.e.ruleState().parked.map(p=>p.id),['rule1'],'regel 1 väntar');
+ const key1=[...f.e.pending.values()].find(j=>j.id===1).record.key;closed.add(key1);
+ f.e.readerClosed(key1);
+ assert.equal(f.e.ruleState().active,'rule1');assert.equal(f.e.ruleState().parked.length,0);
+ f.advance(2100);await f.e.tick();
+ assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[1]);
+});
+test('1.0.62: okänt eller redan flyttat mejl ändrar inget',()=>{
+ const f=beforeFixture();assert.equal(f.e.readerClosed('finns-inte'),false);
+});

@@ -2326,3 +2326,21 @@ test('1.0.60: felrapporten har läget, väntande regel, flik som inte svarar och
  assert.doesNotMatch(text,/gammal rad/,'bara de senaste två timmarna');
  assert.match(text,/Sekretess: ingen mejltext/);
 });
+
+/* 1.0.62: stängt läsfönster → mejlet flyttas direkt. */
+test('1.0.62: stängt läsfönster ber motorn ta just det mejlet först',async()=>{
+ const {app,api}=await loadBackground();windowApi(api,app);const e=unreadEngine(app);
+ const asked=[];e.readerClosed=key=>{asked.push(key);return true;};
+ app.mailWindows.set(60,{messageId:1,folderId:'inbox',headerMessageId:'<o@x>',beforeKey:'job',readerToken:'tok',windowId:160});
+ app.beforeWindows.set('job',{tabId:60,confirmed:true,closed:false});
+ app.windowRemoved(160);
+ assert.deepEqual(asked,['job']);assert.equal(app.beforeWindows.get('job').closed,true);assert.equal(app.mailWindows.has(60),false);
+ assert(app.logs.some(l=>/lasfonstret stangt - mejlet flyttas nu/.test(l.data?.detail||'')));
+});
+test('1.0.62: obekräftat läsfönster som stängs flyttar inget',async()=>{
+ const {app,api}=await loadBackground();windowApi(api,app);const e=unreadEngine(app);
+ const asked=[];e.readerClosed=key=>{asked.push(key);return true;};
+ app.mailWindows.set(61,{messageId:1,folderId:'inbox',headerMessageId:'<o@x>',beforeKey:'job2',readerToken:'tok2',windowId:161});
+ app.windowClosed(61);
+ assert.deepEqual(asked,[],'utan bekräftad visning tas inget först');
+});

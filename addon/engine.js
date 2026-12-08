@@ -930,6 +930,22 @@ class Engine {
     regel tas. När orsaken är borta går turen tillbaka till den väntande
     regeln. Väntande regler provas fortfarande (utan tur), så att vi märker
     när svaret kommer. */
+ /* 1.0.62: du stängde läsfönstret för ett Före-mejl. Just det mejlet tas först,
+    direkt – inte efter att resten av kön har visats. Regeln får turen, jobbet
+    läggs först i kön och osynligheten räknas från stängningen. */
+ readerClosed(key){
+  const job=[...this.pending.values()].find(j=>j.record.key===key&&j.record.stage==='pending');
+  if(!job)return false;
+  const rest=[...this.pending].filter(([id])=>id!==job.id);
+  this.pending=new Map([[job.id,job],...rest]);
+  job.hiddenSince=this.now();job.waitingWindow=false;job.retryAt=0;job.readTimeouts=0;
+  const ruleId=job.record.ruleId;
+  if(this.ruleParks.has(ruleId))this.ruleParks.delete(ruleId);
+  this.ruleWaitReason.delete(ruleId);
+  this.activeRule={id:ruleId,since:this.now(),progressAt:this.now()};
+  this.closedFirst=job.id;
+  this.change();return true;
+ }
  ruleParkMs(){return this.hooks.ruleParkMs??this.displayParkMs();}
  ruleState(){
   return {active:this.activeRule?.id||'',activeSince:this.activeRule?.since||0,

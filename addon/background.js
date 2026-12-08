@@ -918,8 +918,20 @@ App.windowClosed=id=>{
  const info=App.mailWindows.get(id);if(!info)return;
  App.mailWindows.delete(id);
  if(info.readerToken){const entry=App.readers.get(info.readerToken);if(entry)entry.closed=true;App.readers.delete(info.readerToken);}
- if(info.beforeKey){const before=App.beforeWindows.get(info.beforeKey);if(before)before.closed=true;}
+ if(info.beforeKey){
+  const before=App.beforeWindows.get(info.beforeKey);if(before)before.closed=true;
+  /* 1.0.62: mejlet du just stängde flyttas direkt, före resten av kön. Två
+     sekunders osynlighet krävs fortfarande; därför en kontroll till efter det. */
+  if(before?.confirmed&&App.engine?.readerClosed?.(info.beforeKey)){
+   App.log('debug',0,'fore flytt: lasfonstret stangt - mejlet flyttas nu, fore resten av kon');
+   setTimeout(()=>App.kick(),2100);
+  }
+ }
  App.kick();
+};
+/* Stängs själva fönstret (inte bara fliken) räknas läsfönstret som stängt. */
+App.windowRemoved=windowId=>{
+ for(const [id,info] of [...App.mailWindows])if(info.windowId===windowId)App.windowClosed(id);
 };
 App.windowStillOpen=async id=>{
  try{
@@ -962,7 +974,7 @@ App.adoptReader=(token,tabId,windowId)=>{
  if(entry.tabId===null)entry.tabId=tabId;
  if(entry.tabId!==tabId)return false;
  if(!App.mailWindows.has(tabId)&&entry.meta){
-  const m=entry.meta;App.mailWindows.set(tabId,{messageId:m.messageId,folderId:m.folderId,headerMessageId:m.headerMessageId,beforeKey:m.beforeKey,readerToken:token});
+  const m=entry.meta;App.mailWindows.set(tabId,{messageId:m.messageId,folderId:m.folderId,headerMessageId:m.headerMessageId,beforeKey:m.beforeKey,readerToken:token,windowId:Number.isSafeInteger(windowId)?windowId:null});
   App.log('debug',0,m.stage+': lasfonstret kom fram sent - det lamnas oppet tills du stanger det');
   App.raiseReader(windowId);
  }
@@ -1120,6 +1132,8 @@ App.readerRequest=async(msg,sender)=>{
  if(msg.type==='readerData')return {...entry.data,readerPause:App.readerPauseState()};
  if(msg.type==='readerState')return App.readerPauseState();
  if(msg.type==='readerPause')return App.setReaderPause(msg.mode);
+ /* Läsfönstret håller på att stängas (du stängde det). */
+ if(msg.type==='readerClosing'){setTimeout(async()=>{if(!App.readerViewOpen(msg.token))App.windowClosed(entry.tabId);},300);return true;}
  if(msg.type!=='readerReady')throw new C.RuleError('bad_request');
  entry.ready=true;
  if(entry.late)App.confirmLateReader(entry).catch(()=>{});
@@ -1161,7 +1175,7 @@ App.openSourceReader=async(message,record,opts={})=>{
   const tab=created?.tabs?.[0]||(Number.isSafeInteger(created?.id)?(await App.windowCall(B.tabs.query({windowId:created.id})))[0]:null);
   if(!Number.isSafeInteger(tab?.id)||entry.tabId!==null&&entry.tabId!==tab.id)throw new Error('reader_tab');
   entry.tabId=tab.id;
-  App.mailWindows.set(tab.id,{messageId:id,folderId,headerMessageId,beforeKey:record.key,readerToken:token});
+  App.mailWindows.set(tab.id,{messageId:id,folderId,headerMessageId,beforeKey:record.key,readerToken:token,windowId:created?.id??tab.windowId});
   App.raiseReader(created?.id??tab.windowId);
   phase='reader_receipt';App.readerFailure={phase,reason:'not_confirmed'};
   for(let i=0;i<80;i++){
@@ -1938,7 +1952,7 @@ App.startUpdateWatch();
 B.browserAction.onClicked.addListener(tab=>App.open(tab).catch(()=>App.log('error',0,'oppna_granssnitt_misslyckades')));
 B.runtime.onMessage.addListener((msg,sender)=>{
  if(sender.id!==B.runtime.id||msg?.event)return undefined;
- if(['readerData','readerReady','readerState','readerPause'].includes(msg?.type))return App.readerRequest(msg,sender).then(data=>({success:true,data})).catch(()=>({success:false,error:'reader_unavailable'}));
+ if(['readerData','readerReady','readerState','readerPause','readerClosing'].includes(msg?.type))return App.readerRequest(msg,sender).then(data=>({success:true,data})).catch(()=>({success:false,error:'reader_unavailable'}));
  if(msg?.uiBuild!==UI_BUILD)App.reloadStaleUi(sender,msg);
  return App.handle(msg).then(data=>({success:true,data})).catch(err=>{
   const code=err instanceof C.RuleError?err.code:'internal_error';
@@ -1966,6 +1980,7 @@ B.messages.onMoved.addListener((old,moved)=>App.ready.then(async()=>{
  return done;
 }).catch(()=>App.fail('internal_error')));
 B.messageDisplay.onMessagesDisplayed.addListener(()=>App.ready.then(()=>App.engine.tick()).catch(()=>App.fail('display_error')));
+try{B.windows.onRemoved.addListener(windowId=>{App.windowRemoved(windowId);});}catch{}
 B.tabs.onRemoved.addListener(id=>{App.windowClosed(id);if(App.uiTab===id)App.uiTab=null;if(App.mailTab===id)App.mailTab=null;App.ready.then(()=>App.engine.tick()).catch(()=>{});});
 B.tabs.onActivated.addListener(({tabId})=>B.tabs.get(tabId).then(App.captureTab).catch(()=>{}));
 B.mailTabs.onSelectedMessagesChanged.addListener(tab=>App.captureTab(tab));

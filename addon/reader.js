@@ -58,6 +58,8 @@ function mailText(parts){
   $('error').hidden=false;$('error').textContent=en?'The message could not be displayed safely. Leave it in the source folder and check it in Thunderbird.':'Mejlet kunde inte visas säkert. Låt det ligga kvar i källmappen och kontrollera det i Thunderbird.';
  };
  $('close').addEventListener('click',()=>window.close());
+ /* Säg till direkt när fönstret stängs, så att mejlet flyttas utan väntan. */
+ window.addEventListener('pagehide',()=>{if(ready)try{B.runtime.sendMessage({type:'readerClosing',token});}catch{}});
  try{
   const data=await request('readerData');en=data.lang==='en';after=data.after===true;document.documentElement.lang=en?'en':'sv';
   document.documentElement.style.fontSize=Math.max(12,Math.min(24,Number(data.fontSize)||16))+'px';

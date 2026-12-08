@@ -1864,7 +1864,7 @@ test('1.0.56: före-mejl öppnar inget läsfönster medan visningskontrollen vä
 /* 1.0.57: visningskontrollen svarade inte på hela natten och alla regler stod
    still. Efter 15 minuter fortsätter andra regler; regeln som väntar på svaret
    tas igen så fort Thunderbird svarar. */
-test('1.0.57: efter 15 minuter utan visningssvar fortsätter andra regler, den väntande tas när svaret kommer',async()=>{
+test('1.0.57/1.0.59: efter 3 minuter utan visningssvar fortsätter andra regler, den väntande tas när svaret kommer',async()=>{
  const f=beforeFixture();f.e.hooks.displayTimeout=1;
  const r2={...base(),id:'rule2',name:'Order',target:'other',conditions:[{field:'subject',op:'contains',value:'Order'}],match:'all',unreadAction:'window',openTiming:'before',readFilter:'unread'};
  f.e.config.rules.push(r2);
@@ -1879,11 +1879,11 @@ test('1.0.57: efter 15 minuter utan visningssvar fortsätter andra regler, den v
  assert(f.e.displayRetryAt>f.e.now(),'visningskontrollen väntar');
  assert.deepEqual(f.e.displayState().rules,['rule1'],'regeln vars mejl väntar på svaret står kvar');
  const r2Before=calls.rule2;
- for(let i=0;i<4;i++){f.advance(3*60000);await f.e.tick();await f.e.tick();}
- assert.equal(calls.rule2,r2Before,'de första 15 minuterna väntar alla');
+ for(let i=0;i<5;i++){f.advance(30000);await f.e.tick();await f.e.tick();}
+ assert.equal(calls.rule2,r2Before,'de första 3 minuterna väntar alla');
  assert.equal(f.e.displayState().othersFree,false);
- f.advance(4*60000);await f.e.tick();await f.e.tick();
- assert.equal(f.e.displayState().othersFree,true,'efter 15 minuter får andra regler fortsätta');
+ f.advance(40000);await f.e.tick();await f.e.tick();
+ assert.equal(f.e.displayState().othersFree,true,'efter 3 minuter får andra regler fortsätta');
  assert(calls.rule2>r2Before,'nästa regel tas');
  assert.deepEqual(f.e.ruleState().parked.map(p=>[p.id,p.reason]),[['rule1','display']],'1.0.58: orsaken sparas');
  assert.equal(f.e.ruleState().active,'rule2');
@@ -1940,18 +1940,18 @@ test('1.0.58: jobb från en regel utan tur ger ingen tät slinga',async()=>{
  assert.equal(kicks,0,'regel 2 väntar på sin tur utan att begära nya kontroller');
  assert.equal(f.e.ruleState().active,'rule1');assert.equal(f.api.calls.length,0);
 });
-test('1.0.58: regel som står still i 15 min får vänta med orsak, nästa regel tas, turen går tillbaka',async()=>{
+test('1.0.58/1.0.59: regel som står still i 3 min får vänta med orsak, nästa regel tas, turen går tillbaka',async()=>{
  const f=beforeFixture();f.e.config.rules.push(C.validateRule(orderRule()));
  f.messages.set(2,{...msg(2),subject:'Order 5'});
  await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
  const start=f.e.now();
  await f.e.tick();assert.equal(f.e.ruleState().active,'rule1');assert.equal(f.api.calls.length,0,'läsfönstret är öppet');
- f.advance(14*60000);await f.e.tick();assert.equal(f.api.calls.length,0);assert.equal(f.e.ruleState().parked.length,0,'inte före 15 minuter');
- f.advance(60000);await f.e.tick();
+ f.advance(2*60000+50000);await f.e.tick();assert.equal(f.api.calls.length,0);assert.equal(f.e.ruleState().parked.length,0,'inte före 3 minuter');
+ f.advance(10000);await f.e.tick();
  const st=f.e.ruleState();
  assert.deepEqual(st.parked.map(p=>[p.id,p.reason]),[['rule1','window']],'orsaken sparas');
  assert.equal(st.parked[0].since,start,'sedan när regeln stod still');
- assert(f.logs.some(l=>/har statt still i 15 min \(orsak window\)/.test(JSON.stringify(l))),'loggas');
+ assert(f.logs.some(l=>/har statt still i 3 min \(orsak window\)/.test(JSON.stringify(l))),'loggas');
  await f.e.tick();
  assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[2],'nästa regel flyttas');
  assert.equal(f.e.ruleState().parked.length,1,'regel 1 väntar fortfarande, hela natten om det behövs');
@@ -1961,4 +1961,8 @@ test('1.0.58: regel som står still i 15 min får vänta med orsak, nästa regel
  assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[2,1]);
  assert.equal(f.e.ruleState().parked.length,0);
  assert(f.logs.some(l=>/tillbaka till regel rule1/.test(JSON.stringify(l))));
+});
+
+test('1.0.59: en regel får vänta efter 3 minuter, inte 15',()=>{
+ const f=fixture();assert.equal(f.e.ruleParkMs(),3*60000);assert.equal(f.e.displayParkMs(),3*60000);
 });

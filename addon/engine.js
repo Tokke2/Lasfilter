@@ -148,10 +148,10 @@ class Engine {
   const othersAt=this.displayWaitStart?this.displayWaitStart+this.displayParkMs():0;
   return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0,othersAt,othersFree:this.displayOthersFree(),rules:[...(this.displayWaits||new Map()).keys()]};
  }
- /* 1.0.56+: har visningskontrollen inte svarat på 15 minuter får regler som inte
+ /* 1.0.56+: har visningskontrollen inte svarat på 3 minuter (1.0.59, förut 15) får regler som inte
     själva väntar på svaret fortsätta. Regeln vars mejl väntar står kvar och tas
     igen först när Thunderbird svarar (displayOk nollställer allt). */
- displayParkMs(){return this.hooks.displayParkMs??15*60000;}
+ displayParkMs(){return this.hooks.displayParkMs??3*60000;}
  displayOthersFree(){return !!this.displayWaitStart&&this.displayFailures>0&&this.now()-this.displayWaitStart>=this.displayParkMs();}
  displayBlocks(ruleId){
   if(!(this.displayRetryAt&&this.now()<this.displayRetryAt))return false;
@@ -865,7 +865,7 @@ class Engine {
      break;
     }
    }
-   /* Har regeln med turen stått still i 15 minuter får den vänta. */
+   /* Har regeln med turen stått still i 3 minuter får den vänta. */
    const a=this.activeRule;
    if(!moved&&a&&this.now()-a.progressAt>=this.ruleParkMs()&&[...this.pending.values()].some(j=>j.record.ruleId===a.id))this.parkRule(a.id);
   }catch(error){
@@ -893,7 +893,7 @@ class Engine {
  /* ── En regel i taget ─────────────────────────────────────────────────────
     Kön körs alltid en regel åt gången, i den ordning mejlen köades. Regeln
     som körs behåller turen tills den inte har fler mejl. Står den still i
-    15 minuter (Thunderbird svarar inte, läsfönstret är öppet, mejlet går inte
+    3 minuter (Thunderbird svarar inte, läsfönstret är öppet, mejlet går inte
     att läsa) får den vänta – orsaken och tiden sparas och visas – och nästa
     regel tas. När orsaken är borta går turen tillbaka till den väntande
     regeln. Väntande regler provas fortfarande (utan tur), så att vi märker

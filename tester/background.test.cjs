@@ -2220,3 +2220,21 @@ test('1.0.56: läsfönster med levande jobb stängs inte',async()=>{
  assert.equal(await app.windowOpen(w.message),false,'ett annat mejls fönster spärrar inte det här');
  assert.equal(w.removed.length,0);
 });
+
+/* 1.0.59: läsfönstret läggs överst när det öppnas. */
+test('1.0.59: SortBros läsfönster läggs överst när det öppnas',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);
+ const e=unreadEngine(app,{epoch:0});e.config.rules[0].readAfterMove=true;
+ const raised=[];api.windows.update=async(id,props)=>{raised.push({id,props:JSON.stringify(props)});return {id};};
+ const tab=await tick.settle(app.readAfter({ruleId:'r1',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'<h@x>',date:+new Date('2026-10-08')}),100);
+ assert.ok(Number.isSafeInteger(tab?.id));
+ assert(raised.length>=1,'fönstret får fokus');
+ assert(raised.every(r=>r.id===tab.windowId&&r.props==='{"focused":true,"drawAttention":true}'),'rätt fönster läggs överst');
+});
+test('1.0.59: fönster som inte går att lägga överst hindrar inte läsfönstret',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);
+ const e=unreadEngine(app,{epoch:0});e.config.rules[0].readAfterMove=true;
+ api.windows.update=()=>{throw new Error('nej');};
+ const tab=await tick.settle(app.readAfter({ruleId:'r1',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'<h@x>',date:+new Date('2026-10-08')}),100);
+ assert.ok(Number.isSafeInteger(tab?.id),'läsfönstret visas ändå');
+});

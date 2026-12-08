@@ -6,6 +6,11 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.59
+
+- **3 minuter i stället för 15.** Står en regel still i 3 minuter tas nästa regel. Turen går tillbaka när orsaken är borta.
+- **Läsfönstret läggs överst.** När SortBro öppnar ett mejl för läsning ber tillägget Thunderbird att lägga fönstret överst och ge det fokus. Det gäller både före och efter flytt.
+
 ## Nyheter i 1.0.58
 
 - **En regel i taget.** Kön körs alltid en regel åt gången, i den ordning mejlen köades. En regel behåller turen tills den inte har fler mejl att flytta.

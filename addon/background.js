@@ -977,6 +977,7 @@ App.openVerifiedWindow=async(message,beforeKey='',proof=async()=>true,asFile=fal
    const raw=await App.windowCall(B.messageDisplay.getDisplayedMessages(tab.id));
    const shown=Array.isArray(raw)?raw:raw?.messages;
    if(Array.isArray(shown)&&shown.length===1&&(asFile?shown[0]?.external===true&&shown[0].headerMessageId===headerMessageId&&+new Date(shown[0].date)===date:shown[0]?.id===id)&&await App.messageReady(id,folderId,headerMessageId,date)&&await proof()){
+    App.raiseReader(tab.windowId);
     App.log('debug',0,asFile?'mejlet verifierat visat fran lokal meddelandekopia':'mejlet verifierat visat i eget fonster');return tab;
    }
   }
@@ -1051,6 +1052,13 @@ App.readerRequest=async(msg,sender)=>{
  if(msg.type!=='readerReady')throw new C.RuleError('bad_request');
  entry.ready=true;return true;
 };
+/* Läsfönstret läggs överst (1.0.59). Thunderbird kan öppna ett nytt fönster
+   bakom huvudfönstret; därför begär vi fokus direkt och en gång till när
+   mejltexten är visad. Misslyckas det händer inget annat – mejlet visas ändå. */
+App.raiseReader=windowId=>{
+ if(!Number.isSafeInteger(windowId)||typeof B.windows?.update!=='function')return;
+ try{Promise.resolve(B.windows.update(windowId,{focused:true,drawAttention:true})).catch(()=>{});}catch{}
+};
 App.openSourceReader=async(message,record,opts={})=>{
  const after=opts.after===true,stage=after?'efter flytt':'fore flytt';
  const {id,headerMessageId}=message,folderId=message.folder?.id,date=+new Date(message.date);
@@ -1080,9 +1088,11 @@ App.openSourceReader=async(message,record,opts={})=>{
   if(!Number.isSafeInteger(tab?.id)||entry.tabId!==null&&entry.tabId!==tab.id)throw new Error('reader_tab');
   entry.tabId=tab.id;
   App.mailWindows.set(tab.id,{messageId:id,folderId,headerMessageId,beforeKey:record.key,readerToken:token});
+  App.raiseReader(created?.id??tab.windowId);
   phase='reader_receipt';App.readerFailure={phase,reason:'not_confirmed'};
   for(let i=0;i<80;i++){
    if(entry.ready&&await valid()){
+    App.raiseReader(created?.id??tab.windowId);
     App.log('debug',0,stage+': mejltext visad i SortBro-lasfonster; vantar pa stangning');return tab;
    }
    if(!await App.windowStillOpen(tab.id))break;

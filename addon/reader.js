@@ -83,6 +83,7 @@ function mailText(parts){
   await request('readerReady');ready=true;
   $('close').textContent=after?(en?'Close message':'Stäng mejlet'):(en?'Close and move once all other views are closed':'Stäng och flytta när övriga visningar är stängda');
   $('readerPauseControls').hidden=false;
+  try{window.focus();}catch{}
   $('body').focus();
  }catch{fail();}
 })();

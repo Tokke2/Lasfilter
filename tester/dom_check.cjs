@@ -333,9 +333,9 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  w.eval('state.display={waiting:true,attempts:10,retryAt:Date.now()+60000};renderStatus(state)');
  check(!el('notice').hidden&&/svarar inte/.test(txt('notice')),'väntan på Thunderbird visas som ett eget besked');
  check(!el('displayRetry').hidden,'det går att försöka igen direkt');
- check(/15 minuter/.test(txt('notice'))&&/andra regler/.test(txt('notice')),'texten säger att andra regler fortsätter efter 15 minuter');
+ check(/3 minuter/.test(txt('notice'))&&/andra regler/.test(txt('notice')),'texten säger att andra regler fortsätter efter 3 minuter');
  w.eval("state.display={waiting:true,attempts:10,retryAt:Date.now()+60000,othersFree:true,othersAt:Date.now()-1000,rules:[(state.config.rules[0]||{}).id||'x']};renderStatus(state)");
- check(/Andra regler fortsätter/.test(txt('notice')),'efter 15 minuter: andra regler fortsätter');
+ check(/Andra regler fortsätter/.test(txt('notice')),'efter 3 minuter: andra regler fortsätter');
  check(!/\{rules\}|\{time\}|\{others\}/.test(txt('notice')),'inga platshållare kvar i texten');
  /* 1.0.58: en regel i taget – den väntande regeln, orsaken och tiden visas. */
  w.eval("state.ruleRun={active:'',parked:[{id:(state.config.rules[0]||{}).id||'x',since:Date.now()-3600000,reason:'display'}]};renderStatus(state)");

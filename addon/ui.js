@@ -660,7 +660,7 @@ const I18N={
   noticeStoppedSuffix:' Inga fler automatiska försök görs innan problemet är åtgärdat.',
   noticeSelfHeal:' SortBro kontrollerar själv var mejlet hamnade kl. {time} och häver spärren om svaret är säkert. Du kan också kontrollera själv och välja Rensa spärr och fortsätt.',
   noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
-  noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}. Svarar Thunderbird inte på 15 minuter fortsätter andra regler kl. {others}.',
+  noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}. Svarar Thunderbird inte på 3 minuter fortsätter andra regler kl. {others}.',
   noticeRuleParked:'{rule} väntar sedan kl. {since}: {reason}.',
   noticeRuleNow:'Nu körs {rule}. Turen går tillbaka när orsaken är borta.',
   noticeRuleNone:'Ingen annan regel har mejl att flytta just nu.',
@@ -1607,7 +1607,7 @@ const I18N={
   noticeStoppedSuffix:' No further automatic attempts will run until the issue is resolved.',
   noticeSelfHeal:' SortBro will check where the message ended up at {time} and lift the lock if the answer is certain. You can also check yourself and choose Clear block and continue.',
   noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
-  noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}. If Thunderbird has not answered within 15 minutes, other rules continue at {others}.',
+  noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}. If Thunderbird has not answered within 3 minutes, other rules continue at {others}.',
   noticeRuleParked:'{rule} has been waiting since {since}: {reason}.',
   noticeRuleNow:'Now running {rule}. The turn goes back when the cause is gone.',
   noticeRuleNone:'No other rule has messages to move right now.',
@@ -2604,7 +2604,7 @@ function renderStatus(next){
   notice.hidden=false;notice.className='notice waiting';
   const hm=t=>t?new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';
   const when=hm(displayWait.retryAt);
-  /* Efter 15 minuter fortsätter andra regler; regeln som väntar på svaret namnges. */
+  /* Efter 3 minuter fortsätter andra regler; regeln som väntar på svaret namnges. */
   const names=(displayWait.rules||[]).map(id=>(cfg.rules||[]).find(r=>r.id===id)?.name||'').filter(Boolean);
   notice.textContent=displayWait.othersFree
    ?T('noticeDisplayParked').replace('{rules}',names.join(', ')||'–').replace('{time}',when)

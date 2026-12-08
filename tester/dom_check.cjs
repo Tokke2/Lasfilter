@@ -337,6 +337,12 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  w.eval("state.display={waiting:true,attempts:10,retryAt:Date.now()+60000,othersFree:true,othersAt:Date.now()-1000,rules:[(state.config.rules[0]||{}).id||'x']};renderStatus(state)");
  check(/Andra regler fortsätter/.test(txt('notice')),'efter 15 minuter: andra regler fortsätter');
  check(!/\{rules\}|\{time\}|\{others\}/.test(txt('notice')),'inga platshållare kvar i texten');
+ /* 1.0.58: en regel i taget – den väntande regeln, orsaken och tiden visas. */
+ w.eval("state.ruleRun={active:'',parked:[{id:(state.config.rules[0]||{}).id||'x',since:Date.now()-3600000,reason:'display'}]};renderStatus(state)");
+ check(!el('notice').hidden&&/väntar sedan kl\./.test(txt('notice'))&&/svarar inte/.test(txt('notice')),'väntande regel visas med orsak och tid');
+ check(/Ingen annan regel/.test(txt('notice')),'texten säger att ingen annan regel körs');
+ check(!/\{rule\}|\{since\}|\{reason\}|parkReason_/.test(txt('notice')),'inga platshållare i regeltexten');
+ w.eval("state.ruleRun=null;renderStatus(state)");
  w.eval('state.display=JSON.parse(\''+String(savedDisplay).replace(/'/g,"\\'")+'\');renderStatus(state)');
 
  w.eval('showView("rules")');

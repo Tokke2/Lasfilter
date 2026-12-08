@@ -85,6 +85,7 @@ Detta är de hårda reglerna för allt arbete i det här repot. De gäller även
 - Oläsbar lagring (`invalid_storage`) och lagringsfel läks aldrig automatiskt.
 - En startad flytt (`inflight`) får aldrig släppas av en vakt. Hängande kontroller släpps med ny epok så att den gamla inte kan flytta något.
 - Automatiska omstarter har växande väntetid, så att ett ihållande fel aldrig ger en tät slinga.
+- **En regel i taget (hård regel, 2026-12, 1.0.58):** kön körs alltid en regel åt gången. Står regeln still i mer än 15 minuter tas nästa regel. Orsaken och tiden sparas och visas så länge regeln väntar, även hela natten. Turen går tillbaka till den väntande regeln när orsaken är borta, till exempel när Thunderbird svarar igen.
 - **Visningskontroll (2026-12, 1.0.57):** svarar Thunderbird inte på frågan om vilket mejl som visas står bara regeln vars mejl väntar på svaret. Efter 15 minuter fortsätter andra regler, och den väntande regeln tas igen när svaret kommer. Inget flyttas utan säkert svar. En tidsgräns i läsfönstret stoppar aldrig bevakningen.
 
 ## 8. Förslagslistor

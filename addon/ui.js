@@ -661,6 +661,16 @@ const I18N={
   noticeSelfHeal:' SortBro kontrollerar själv var mejlet hamnade kl. {time} och häver spärren om svaret är säkert. Du kan också kontrollera själv och välja Rensa spärr och fortsätt.',
   noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
   noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}. Svarar Thunderbird inte på 15 minuter fortsätter andra regler kl. {others}.',
+  noticeRuleParked:'{rule} väntar sedan kl. {since}: {reason}.',
+  noticeRuleNow:'Nu körs {rule}. Turen går tillbaka när orsaken är borta.',
+  noticeRuleNone:'Ingen annan regel har mejl att flytta just nu.',
+  ruleUnnamed:'En regel',
+  noticeRuleRetry:'Nytt försök kl. {time}.',
+  parkReason_display:'Thunderbird svarar inte på frågan om vilket mejl som visas',
+  parkReason_window:'väntar på läsfönstret',
+  parkReason_slow:'Thunderbird svarar långsamt',
+  parkReason_shown:'mejlet visas fortfarande',
+  parkReason_wait:'regeln står still',
   noticeDisplayParked:'Thunderbird svarar inte på frågan om vilket mejl som visas. Väntar på svar: {rules}. Andra regler fortsätter under tiden. Nytt försök kl. {time}.',
   displayRetry:'Försök igen nu',
   toastDisplayRetry:'Visningskontrollen startades om',
@@ -1598,6 +1608,16 @@ const I18N={
   noticeSelfHeal:' SortBro will check where the message ended up at {time} and lift the lock if the answer is certain. You can also check yourself and choose Clear block and continue.',
   noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
   noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}. If Thunderbird has not answered within 15 minutes, other rules continue at {others}.',
+  noticeRuleParked:'{rule} has been waiting since {since}: {reason}.',
+  noticeRuleNow:'Now running {rule}. The turn goes back when the cause is gone.',
+  noticeRuleNone:'No other rule has messages to move right now.',
+  ruleUnnamed:'A rule',
+  noticeRuleRetry:'Next try at {time}.',
+  parkReason_display:'Thunderbird does not report which message is displayed',
+  parkReason_window:'waiting for the reader window',
+  parkReason_slow:'Thunderbird is responding slowly',
+  parkReason_shown:'the message is still displayed',
+  parkReason_wait:'the rule is not moving',
   noticeDisplayParked:'Thunderbird did not report which message is displayed. Waiting for an answer: {rules}. Other rules continue meanwhile. Next try at {time}.',
   displayRetry:'Try again now',
   toastDisplayRetry:'Display check restarted',
@@ -2569,6 +2589,17 @@ function renderStatus(next){
   const clock=t=>new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});
   notice.textContent=T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',clock(state.autoRestartAt)):state.healAt?T('noticeSelfHeal').replace('{time}',clock(state.healAt)):T('noticeStoppedSuffix'));
   if(displayRetry)displayRetry.hidden=true;
+ }else if(state.ruleRun?.parked?.length){
+  /* En regel i taget: den väntande regeln, orsaken och sedan när visas så länge
+     den väntar – även hela natten. */
+  notice.hidden=false;notice.className='notice waiting';
+  const hm=t=>t?new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';
+  const ruleName=id=>(cfg.rules||[]).find(r=>r.id===id)?.name||T('ruleUnnamed');
+  const parts=state.ruleRun.parked.map(p=>T('noticeRuleParked').replace('{rule}',ruleName(p.id)).replace('{since}',hm(p.since)).replace('{reason}',T('parkReason_'+(p.reason||'wait'))));
+  parts.push(state.ruleRun.active?T('noticeRuleNow').replace('{rule}',ruleName(state.ruleRun.active)):T('noticeRuleNone'));
+  if(displayWait.waiting&&displayWait.retryAt)parts.push(T('noticeRuleRetry').replace('{time}',hm(displayWait.retryAt)));
+  notice.textContent=parts.join(' ');
+  if(displayRetry)displayRetry.hidden=!displayWait.waiting;
  }else if(displayWait.waiting){
   notice.hidden=false;notice.className='notice waiting';
   const hm=t=>t?new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';

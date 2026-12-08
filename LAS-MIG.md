@@ -6,6 +6,11 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.58
+
+- **En regel i taget.** Kön körs alltid en regel åt gången, i den ordning mejlen köades. En regel behåller turen tills den inte har fler mejl att flytta.
+- **Står regeln still i 15 minuter tas nästa regel.** Det kan bero på att Thunderbird inte svarar, att läsfönstret är öppet eller att mejlet inte går att läsa. Orsaken och tiden sparas i loggen och visas i rutan överst så länge regeln väntar, även hela natten. När orsaken är borta, till exempel när Thunderbird svarar igen, går turen tillbaka till den väntande regeln.
+
 ## Nyheter i 1.0.57
 
 - **Andra regler fortsätter efter 15 minuter.** Ibland svarar Thunderbird inte på frågan om vilket mejl som visas. Då väntar bara regeln vars mejl behöver svaret. Efter 15 minuter fortsätter de andra reglerna, och den väntande regeln tas igen så fort Thunderbird svarar. Inget mejl flyttas utan ett säkert svar.

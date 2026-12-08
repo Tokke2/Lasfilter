@@ -13,6 +13,9 @@ class Engine {
   /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
      väntetid i stället för att hela motorn stoppas. */
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
+  /* En regel i taget (1.0.58): activeRule är regeln som körs nu, ruleParks de
+     regler som fått vänta (med orsak och sedan när). */
+  this.activeRule=null;this.ruleParks=new Map();this.ruleWaitReason=new Map();
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -137,6 +140,8 @@ class Engine {
  displayOk(){
   if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)'+(this.displayWaits?.size?' - vantande regler ('+this.displayWaits.size+') fortsatter':''));
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
+  /* Thunderbird svarar igen: tillbaka till regeln som fick vänta på svaret. */
+  for(const [id,park] of [...(this.ruleParks||new Map())].reverse())if(park.reason==='display')this.unparkRule(id,'Thunderbird svarar igen');
   try{this.hooks.displayOk?.();}catch{}
  }
  displayState(){
@@ -428,7 +433,7 @@ class Engine {
  async autoRestart(){
   if(!this.canAutoRestart())return false;
   const code=this.fault;
-  this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.invalidateFolders();
+  this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.activeRule=null;this.ruleParks=new Map();this.ruleWaitReason=new Map();this.invalidateFolders();
   try{await this.saveHealth();}catch{return false;}
   this.log('debug',0,'motorn startades om automatiskt efter stopp ('+code+')');
   this.change();if(this.pending.size)this.hooks.kick?.();
@@ -479,7 +484,7 @@ class Engine {
   if(confirmed||notMoved)await this.persist({phase:'journal_confirmation',called:null});
   if(list.length)this.log('debug',0,'sjalvlakning: osakra flyttar kontrollerade bekraftade='+confirmed+' ej_flyttade='+notMoved+' oklara='+unresolved);
   if(!unresolved&&this.fault==='uncertain_move'&&!this.blocked()){
-   this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.invalidateFolders();
+   this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.activeRule=null;this.ruleParks=new Map();this.ruleWaitReason=new Map();this.invalidateFolders();
    await this.saveHealth();
    this.log('debug',0,'sjalvlakning: sparren for osaker flytt havdes automatiskt - alla forsok ar nu kanda');
    if(this.pending.size)this.hooks.kick?.();
@@ -823,24 +828,46 @@ class Engine {
    const note='tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+(shown?shown.size:'okant');
    if(note!==this.lastTickNote||this.now()-(this.lastTickNoteAt||0)>=60000){this.lastTickNote=note;this.lastTickNoteAt=this.now();this.debug(note);}
    const batchState=jobs.length>1&&shown?{shown,shownAt:this.now(),pairs:new Map()}:null;
+   let active=this.pickRule(jobs);
    for(const job of jobs){
     if(!this.enabled()||epoch!==this.epoch)break;
     if(!job.persisted||job.record.stage!=='pending')continue;
-    if(job.retryAt&&this.now()<job.retryAt)continue;
+    /* En regel i taget: bara regeln som har turen, plus väntande regler som
+       provas för att se om orsaken är borta. */
+    if(job.record.rulesVersion!==this.config.rulesVersion){await this.dropId(job.id);continue;}
+    /* Spärrad väg (mappfel): jobbet släpps som förut och tar ingen tur. */
+    if(this.routeHeld(job.record.source,job.record.target,job.record.sourceAccount)){await this.dropId(job.id);continue;}
+    const ruleId=job.record.ruleId,parkedRule=this.ruleParks.has(ruleId);
+    if(ruleId!==active&&!parkedRule)continue;
+    if(job.retryAt&&this.now()<job.retryAt){this.noteRuleWait(ruleId,'slow');continue;}
     if(job.record.rulesVersion!==this.config.rulesVersion){await this.dropId(job.id);continue;}
     const rule=this.config.rules.find(r=>r.id===job.record.ruleId);
     const direct=allDirect||job.record.notify===true||['both','unread'].includes(this.ruleMode(rule));
-    if(!direct&&!shown)continue;
-    if(!direct&&shown.has(job.id)){job.hiddenSince=null;continue;}
+    if(!direct&&!shown){this.noteRuleWait(ruleId,'display');continue;}
+    if(!direct&&shown.has(job.id)){job.hiddenSince=null;this.noteRuleWait(ruleId,'shown');continue;}
     if(!direct&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
     const callsBefore=this.moveCalls;
     /* Svarade mejlet inte i tid är Thunderbird upptaget: avsluta kontrollen. */
     const outcome=await this.process(job,epoch,batchState);
+    if(outcome==='display_wait'||outcome==='display_deferred')this.noteRuleWait(ruleId,'display');
+    else if(outcome==='read_deferred'||job.retryAt&&this.now()<job.retryAt)this.noteRuleWait(ruleId,'slow');
+    else if(job.waitingWindow)this.noteRuleWait(ruleId,'window');
     if(outcome==='read_deferred'||outcome==='display_deferred')break;
+    /* Släpptes jobbet utan flytt (t.ex. spärrad väg) kan regeln ha slut på mejl:
+       då går turen vidare redan i den här kontrollen. */
+    if(this.moveCalls===callsBefore&&this.pending.get(job.id)!==job)active=this.pickRule([...this.pending.values()]);
     /* Högst en flytt per kontroll. Nästa mejl tas i nästa kontroll, efter pausen. */
-    if(this.moveCalls!==callsBefore){moved=true;break;}
+    if(this.moveCalls!==callsBefore){
+     moved=true;
+     if(parkedRule)this.unparkRule(ruleId,'mejlet gick att flytta');
+     else if(this.activeRule?.id===ruleId)this.activeRule.progressAt=this.now();
+     break;
+    }
    }
+   /* Har regeln med turen stått still i 15 minuter får den vänta. */
+   const a=this.activeRule;
+   if(!moved&&a&&this.now()-a.progressAt>=this.ruleParkMs()&&[...this.pending.values()].some(j=>j.record.ruleId===a.id))this.parkRule(a.id);
   }catch(error){
    if(error?.phase==='display_check'){this.deferDisplay(error);return;}
    if(!this.fault)this.stop('internal_error',{phase:error?.phase||'unknown',reason:H.reason(error),called:false});
@@ -854,11 +881,56 @@ class Engine {
        ny kontroll direkt hoppa över samma jobb igen – och starta nästa, i all
        oändlighet. Pulsen tar det i stället när väntetiden är slut. */
     const displayOpen=this.now()>=this.displayRetryAt;
-    const ready=[...this.pending.values()].some(j=>!j.waitingWindow&&!(j.retryAt&&this.now()<j.retryAt)&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
+    /* Bara jobb som kontrollen faktiskt får ta räknas (en regel i taget) –
+       annars skulle ett jobb från en annan regel ge en tät slinga. */
+    const mayRun=j=>j.record.ruleId===this.activeRule?.id||this.ruleParks.has(j.record.ruleId);
+    const ready=[...this.pending.values()].some(j=>mayRun(j)&&!j.waitingWindow&&!(j.retryAt&&this.now()<j.retryAt)&&j.persisted&&j.record.stage==='pending'&&(this.config.moveMode==='direct'||j.record.notify===true||['both','unread'].includes(this.ruleMode(this.config.rules.find(r=>r.id===j.record.ruleId)))||(displayOpen&&j.hiddenSince!==null&&this.now()-j.hiddenSince>=2000)));
     if(moved)this.hooks.kick?.(this.moveGap());
     else if(ready)this.hooks.kick?.();
    }
   }
+ }
+ /* ── En regel i taget ─────────────────────────────────────────────────────
+    Kön körs alltid en regel åt gången, i den ordning mejlen köades. Regeln
+    som körs behåller turen tills den inte har fler mejl. Står den still i
+    15 minuter (Thunderbird svarar inte, läsfönstret är öppet, mejlet går inte
+    att läsa) får den vänta – orsaken och tiden sparas och visas – och nästa
+    regel tas. När orsaken är borta går turen tillbaka till den väntande
+    regeln. Väntande regler provas fortfarande (utan tur), så att vi märker
+    när svaret kommer. */
+ ruleParkMs(){return this.hooks.ruleParkMs??this.displayParkMs();}
+ ruleState(){
+  return {active:this.activeRule?.id||'',activeSince:this.activeRule?.since||0,
+   parked:[...this.ruleParks].map(([id,p])=>({id,since:p.since,reason:p.reason}))};
+ }
+ pickRule(jobs){
+  const eligible=jobs.filter(j=>j.persisted&&j.record.stage==='pending'&&j.record.rulesVersion===this.config.rulesVersion&&!this.routeHeld(j.record.source,j.record.target,j.record.sourceAccount));
+  const has=id=>eligible.some(j=>j.record.ruleId===id);
+  for(const id of [...this.ruleParks.keys()])if(!has(id)){this.ruleParks.delete(id);this.ruleWaitReason.delete(id);}
+  const current=this.activeRule?.id;
+  if(current&&has(current)&&!this.ruleParks.has(current))return current;
+  const next=eligible.find(j=>!this.ruleParks.has(j.record.ruleId))?.record.ruleId||'';
+  if(next!==(current||'')){
+   this.activeRule=next?{id:next,since:this.now(),progressAt:this.now()}:null;
+   if(next&&this.ruleParks.size)this.log('debug',0,'en regel i taget: nu kors regel '+next+' medan '+[...this.ruleParks.keys()].join(', ')+' vantar');
+   this.change();
+  }
+  return next;
+ }
+ noteRuleWait(ruleId,reason){if(ruleId)this.ruleWaitReason.set(ruleId,reason);}
+ parkRule(ruleId){
+  const a=this.activeRule;if(!a||a.id!==ruleId)return;
+  const reason=this.ruleWaitReason.get(ruleId)||'wait';
+  this.ruleParks.set(ruleId,{since:a.progressAt,reason});this.activeRule=null;
+  this.log('debug',0,'en regel i taget: regel '+ruleId+' har statt still i '+Math.round((this.now()-a.progressAt)/60000)+' min (orsak '+reason+') - nasta regel tas, tillbaka hit nar orsaken ar borta');
+  this.change();
+ }
+ unparkRule(ruleId,why){
+  const park=this.ruleParks.get(ruleId);if(!park)return;
+  this.ruleParks.delete(ruleId);this.ruleWaitReason.delete(ruleId);
+  this.activeRule={id:ruleId,since:this.now(),progressAt:this.now()};
+  this.log('debug',0,'en regel i taget: tillbaka till regel '+ruleId+' ('+why+')');
+  this.change();
  }
  /* Regeln visar mejlet i läsfönstret före flytten (och inte "flytta först"). */
  beforeRule(rule,record){return !!(rule&&record?.unread&&rule.readAfterMove!==true&&rule.openTiming==='before'&&(rule.unreadAction==='window'||((rule.unreadAction||'default')==='default'&&this.config.openWindow!==false)));}

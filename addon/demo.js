@@ -6,7 +6,7 @@ globalThis.LasDemo=(()=>{
   {id:'demo-buy',accountId:'demo',label:'Exempelkonto · Inköp',name:'Inköp'},
   {id:'demo-arkiv',accountId:'demo',label:'Exempelkonto · Arkiv',name:'Arkiv'}];
  for(const f of folders){f.accountName='Exempelkonto';f.path='/'+f.label.split(' · ').slice(1).join(' · ').replaceAll(' / ','/');f.parentId='demo-root';}
- let state={config:{schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,rules:[
+ let state={config:{schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,ruleWaitMinutes:1,rules:[
   {id:'demo-1',name:'Fortnox fakturor',enabled:true,source:'demo-in',target:'demo-fin',match:'all',conditions:[{field:'domain',op:'equals',value:'fortnox.se'}],branches:[{condition:{field:'subject',op:'contains',value:'Faktura'},target:'demo-fin'},{condition:{field:'subject',op:'contains',value:'Order'},target:'demo-buy'}]},
   {id:'demo-2',name:'Webbsupport',enabled:true,source:'demo-in',target:'demo-web',match:'all',conditions:[{field:'domain',op:'equals',value:'support.example'}]},
   {id:'demo-3',name:'Arkivera äldre mejl',enabled:true,source:'demo-in',target:'demo-arkiv',match:'any',readFilter:'read',conditions:[{field:'date',op:'older',value:'90'}]}]},
@@ -161,6 +161,7 @@ globalThis.LasDemo=(()=>{
    case 'catchUp':data={scanned:5,queued:2};state.queued+=2;break;
    case 'export':data={format:'lasfilter-rules',app:'SortBro',version:1,exported:new Date().toISOString(),rules:state.config.rules,folders};break;
    case 'exportErrorLog':data=LasCore.errorLogText(state.logs,{version:'demo',tbVersion:'demo'});break;
+   case 'exportReport':data='SORTBRO – FELRAPPORT (förhandsvisning)\r\nVersion: demo\r\nBevakning: testlage\r\n';break;
    case 'exportTextLog':data='SORTBRO – TEKNISK APPLOGG (förhandsvisning)\r\n\r\n'+state.logs.map(l=>new Date(l.at||Date.now()).toISOString()+'\t'+(l.name||'')+'\t'+(l.count??0)+'\t'+(l.data?.detail||'')).join('\r\n');break;
    case 'exportLog':data={format:'lasfilter-technical-log',version:1,events:state.logs};break;
    case 'import':{
@@ -216,7 +217,7 @@ globalThis.LasDemo=(()=>{
     state.cache={on:state.config.autoClear!==false,at:Date.now(),day};
     data={result:{ok:true,folders:12,day,at:Date.now()},status:state};break;
    }
-   case 'setOptions':state.moveMode=m.moveMode;state.hourly=m.hourly;state.sweepMinutes=m.sweepMinutes;state.newInboxDirect=m.newInboxDirect;state.config.sweepMinutes=m.sweepMinutes;state.config.newInboxDirect=m.newInboxDirect;state.openWindow=m.openWindow;state.config.verbose=!!m.verbose;state.config.fileLog=m.fileLog!==false;state.config.autoBackup=m.autoBackup!==false;state.config.autoClear=m.autoClear!==false;state.cache={...state.cache,on:state.config.autoClear!==false};state.config.revision++;data=state;break;
+   case 'setOptions':state.moveMode=m.moveMode;state.hourly=m.hourly;state.sweepMinutes=m.sweepMinutes;state.newInboxDirect=m.newInboxDirect;state.config.sweepMinutes=m.sweepMinutes;state.config.newInboxDirect=m.newInboxDirect;state.openWindow=m.openWindow;state.config.verbose=!!m.verbose;state.config.fileLog=m.fileLog!==false;state.config.autoBackup=m.autoBackup!==false;state.config.autoClear=m.autoClear!==false;if(m.ruleWaitMinutes!==undefined)state.config.ruleWaitMinutes=m.ruleWaitMinutes;state.cache={...state.cache,on:state.config.autoClear!==false};state.config.revision++;data=state;break;
    case 'backupNow':data=state.config.autoBackup===false?{written:false,reason:'off'}:{written:true,filename:'Lasfilter/Regelbackuper/sortbro-regler-backup.json',dated:'',count:state.config.rules.length};break;
    default:throw new LasCore.RuleError('bad_request');
   }return {success:true,data:structuredClone(data)};

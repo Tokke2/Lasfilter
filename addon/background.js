@@ -87,6 +87,38 @@ App.logText=(rows,title,onlyVisible=false)=>{
  return lines.join('\r\n')+'\r\n';
 };
 App.technicalLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – TEKNISK APPLOGG');
+/* Felrapport med ett klick (1.0.60): läget just nu, väntande regler, flikar som
+   inte svarar, ej åtgärdade fel och de senaste två timmarnas tekniska logg.
+   Ingen mejltext – bara det som redan finns i loggen och inställningarna. */
+App.reportText=async(now=Date.now())=>{
+ const e=App.engine,hm=t=>t?new Date(t).toISOString():'-';
+ let platform='okand';
+ try{const p=await B.runtime.getPlatformInfo();platform=[p?.os,p?.arch].filter(Boolean).join(' ')||'okand';}catch{}
+ const name=id=>{const r=(e.config.rules||[]).find(x=>x.id===id);return r?r.name+' ('+id+')':id;};
+ const display=e.displayState?.()||{},runs=e.ruleState?.()||{parked:[]},pause=App.readerPauseState();
+ const status=e.fault?'stoppad: '+e.fault+(e.failure?' (fas '+(e.failure.phase||'-')+', orsak '+(e.failure.reason||'-')+')':''):e.config.paused?'pausad':e.config.dryRun?'testlage':'aktiv';
+ const lines=['SORTBRO – FELRAPPORT','Skapad: '+new Date(now).toISOString(),'Version: '+B.runtime.getManifest().version,'Thunderbird: '+(App.tbVersion||'okand'),
+  'Installation: '+(App.selfInfo.installType||'okand'),'Plattform: '+platform,'Sekretess: ingen mejltext. Regelnamn och mappnamn kan finnas med.','',
+  '== Lage ==','Bevakning: '+status,'Kö: '+e.pending.size+' vantar, '+e.inflight.size+' pagar, '+e.blocked()+' sparrade',
+  'Flyttlage: '+e.config.moveMode+', vantetid fore nasta regel: '+(e.config.ruleWaitMinutes||1)+' min, svep var '+e.config.sweepMinutes+' min',
+  'Senaste svep: '+hm(e.lastSweep),'Regler: '+(e.config.rules||[]).length+' ('+(e.config.rules||[]).filter(r=>r.enabled).length+' aktiva)',
+  'Regel med turen: '+(runs.active?name(runs.active):'ingen')];
+ for(const p of runs.parked||[])lines.push('Vantande regel: '+name(p.id)+' - orsak '+p.reason+' - sedan '+hm(p.since));
+ lines.push('Visningskontroll: '+(display.waiting?'vantar, forsok '+display.attempts+', nasta '+hm(display.retryAt):'svarar'));
+ for(const t of display.tabs||[])lines.push('Flik som inte svarar: '+t.id+' ('+e.tabLabel(t)+') sedan '+hm(t.since)+', '+t.count+' forsok');
+ lines.push('Lasfonster: '+App.readers.size+' oppna'+(pause.paused?', nya lasfonster pausade':''));
+ lines.push('','== Ej atgardade fel ==');
+ const errs=C.cleanErrorLogs?C.cleanErrorLogs(App.errorLogs):App.errorLogs;
+ if(!errs?.length)lines.push('inga');
+ else for(const x of errs.slice(-50))lines.push([x.time,x.event,x.data?.detail||''].join('\t'));
+ lines.push('','== Teknisk logg, senaste 2 timmarna ==');
+ const since=now-2*3600000;
+ for(const x of C.cleanLogs(App.logs)){
+  if(Date.parse(x.time)<since)continue;
+  lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
+ }
+ return lines.join('\r\n')+'\r\n';
+};
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
    åtgärd lyckas tar resolveErrorKind bort just den sortens post automatiskt. */
@@ -1490,10 +1522,13 @@ App.handle=async msg=>{
   case 'setOptions':return App.mutate(async()=>{
    App.checkRevision(msg.revision);
    if(!['read','direct'].includes(msg.moveMode)||typeof msg.hourly!=='boolean'||!Number.isInteger(msg.sweepMinutes)||msg.sweepMinutes<15||msg.sweepMinutes>1440||msg.sweepMinutes%15||typeof msg.newInboxDirect!=='boolean'||typeof msg.openWindow!=='boolean'||typeof msg.verbose!=='boolean'||typeof msg.fileLog!=='boolean'||typeof msg.autoBackup!=='boolean'||typeof msg.autoClear!=='boolean')throw new C.RuleError('bad_schema');
+   /* Väntetiden innan nästa regel tas (1.0.60). Saknas den behålls den gamla. */
+   const ruleWaitMinutes=msg.ruleWaitMinutes===undefined?(e.config.ruleWaitMinutes||1):msg.ruleWaitMinutes;
+   if(!C.RULE_WAIT_MINUTES.includes(ruleWaitMinutes))throw new C.RuleError('bad_schema');
    const modeChanged=msg.moveMode!==e.config.moveMode;
    const verboseChanged=msg.verbose!==e.config.verbose;
    const backupChanged=msg.autoBackup!==e.config.autoBackup;
-   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
+   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,ruleWaitMinutes,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
    App.scheduleSweep();
    if(backupChanged&&msg.autoBackup)App.scheduleAutoBackup();
    if(msg.verbose&&verboseChanged)App.log('debug',0,'detaljlogg aktiverad: svep, trafik och avvisningar visas utan mejlinnehall');
@@ -1546,6 +1581,25 @@ App.handle=async msg=>{
    App.log('error',0,'ui: '+code);return {ok:true};
   }
   case 'exportLog':return {format:'lasfilter-technical-log',version:1,events:C.cleanLogs(App.logs)};
+  /* Flik som inte svarar på visningsfrågan (1.0.60): gå till den eller stäng
+     den. Bara flikar som motorn själv har sett hänga får styras härifrån. */
+  case 'focusStuckTab':{
+   const tab=App.engine.displayStuckTabs?.get(msg.tabId);
+   if(!tab)throw new C.RuleError('bad_request');
+   try{await App.windowCall(B.tabs.update(tab.id,{active:true}),3000);}catch{}
+   App.raiseReader(tab.windowId);
+   App.log('debug',0,'visningskontroll: anvandaren gick till flik '+tab.id);
+   return App.snapshot();
+  }
+  case 'closeStuckTab':return App.write(async()=>{
+   const tab=App.engine.displayStuckTabs?.get(msg.tabId);
+   if(!tab||msg.confirmed!==true||!App.engine.tabClosable(tab))throw new C.RuleError('bad_request');
+   await App.windowCall(B.tabs.remove(tab.id),5000);
+   App.engine.displayStuckTabs.delete(tab.id);
+   App.log('debug',0,'visningskontroll: anvandaren stangde flik '+tab.id+' ('+App.engine.tabLabel(tab)+')');
+   App.engine.retryDisplay();App.kick();return App.snapshot();
+  });
+  case 'exportReport':return App.reportText();
   case 'retryDisplay':return App.write(async()=>{
    App.engine.retryDisplay();App.kick();return App.snapshot();
   });

@@ -333,7 +333,7 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  w.eval('state.display={waiting:true,attempts:10,retryAt:Date.now()+60000};renderStatus(state)');
  check(!el('notice').hidden&&/svarar inte/.test(txt('notice')),'väntan på Thunderbird visas som ett eget besked');
  check(!el('displayRetry').hidden,'det går att försöka igen direkt');
- check(/3 minuter/.test(txt('notice'))&&/andra regler/.test(txt('notice')),'texten säger att andra regler fortsätter efter 3 minuter');
+ check(/på 1 min/.test(txt('notice'))&&/andra regler/.test(txt('notice')),'texten säger att andra regler fortsätter efter inställd tid (standard 1 min)');
  w.eval("state.display={waiting:true,attempts:10,retryAt:Date.now()+60000,othersFree:true,othersAt:Date.now()-1000,rules:[(state.config.rules[0]||{}).id||'x']};renderStatus(state)");
  check(/Andra regler fortsätter/.test(txt('notice')),'efter 3 minuter: andra regler fortsätter');
  check(!/\{rules\}|\{time\}|\{others\}/.test(txt('notice')),'inga platshållare kvar i texten');
@@ -343,6 +343,18 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  check(/Ingen annan regel/.test(txt('notice')),'texten säger att ingen annan regel körs');
  check(!/\{rule\}|\{since\}|\{reason\}|parkReason_/.test(txt('notice')),'inga platshållare i regeltexten');
  w.eval("state.ruleRun=null;renderStatus(state)");
+ /* 1.0.60: flik som inte svarar visas med knappar; felrapport kan kopieras. */
+ w.eval("state.display={waiting:true,attempts:2,retryAt:Date.now()+60000,waitMinutes:1,tabs:[{id:70,type:'mail',windowId:1,index:2,folder:'Inkorgen',windowType:'normal',since:Date.now()-120000,count:4,closable:true},{id:4,type:'mail',windowId:1,index:0,folder:'Arkiv',windowType:'normal',since:Date.now(),count:1,closable:false}]};renderStatus(state)");
+ check(!el('displayTabs').hidden&&doc.querySelectorAll('#displayTabs .display-tab').length===2,'flikar som inte svarar visas');
+ check(/Mejlflik 70/.test(txt('displayTabs'))&&/mappen Inkorgen/.test(txt('displayTabs'))&&/huvudfönstret/.test(txt('displayTabs'))&&/4 försök/.test(txt('displayTabs')),'fliken beskrivs med typ, mapp, fönster och försök');
+ check(doc.querySelectorAll('#displayTabs button[data-action="go"]').length===2,'alla flikar kan visas');
+ check(doc.querySelectorAll('#displayTabs button[data-action="close"]').length===1,'huvudfönstrets första flik kan inte stängas');
+ check(!el('copyReportNotice').hidden,'felrapporten kan kopieras från beskedet');
+ check(!!el('copyReport'),'felrapport finns under Aktivitet');
+ w.eval("state.display={waiting:false,tabs:[]};renderStatus(state)");
+ check(el('displayTabs').hidden,'inga flikar – rutan döljs');
+ check(el('ruleWaitMinutes').options.length===5&&[...el('ruleWaitMinutes').options].map(o=>o.value).join()==='1,3,5,10,30','väntetiden kan väljas: 1, 3, 5, 10 eller 30 minuter');
+ check(el('ruleWaitMinutes').value==='1','1 minut är förvald');
  w.eval('state.display=JSON.parse(\''+String(savedDisplay).replace(/'/g,"\\'")+'\');renderStatus(state)');
 
  w.eval('showView("rules")');

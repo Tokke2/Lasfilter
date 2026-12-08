@@ -1865,7 +1865,7 @@ test('1.0.56: före-mejl öppnar inget läsfönster medan visningskontrollen vä
    still. Efter 15 minuter fortsätter andra regler; regeln som väntar på svaret
    tas igen så fort Thunderbird svarar. */
 test('1.0.57/1.0.59: efter 3 minuter utan visningssvar fortsätter andra regler, den väntande tas när svaret kommer',async()=>{
- const f=beforeFixture();f.e.hooks.displayTimeout=1;
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;f.e.config.ruleWaitMinutes=3;
  const r2={...base(),id:'rule2',name:'Order',target:'other',conditions:[{field:'subject',op:'contains',value:'Order'}],match:'all',unreadAction:'window',openTiming:'before',readFilter:'unread'};
  f.e.config.rules.push(r2);
  f.messages.set(2,{...msg(2),subject:'Order 5',read:false});
@@ -1941,7 +1941,7 @@ test('1.0.58: jobb från en regel utan tur ger ingen tät slinga',async()=>{
  assert.equal(f.e.ruleState().active,'rule1');assert.equal(f.api.calls.length,0);
 });
 test('1.0.58/1.0.59: regel som står still i 3 min får vänta med orsak, nästa regel tas, turen går tillbaka',async()=>{
- const f=beforeFixture();f.e.config.rules.push(C.validateRule(orderRule()));
+ const f=beforeFixture();f.e.config.ruleWaitMinutes=3;f.e.config.rules.push(C.validateRule(orderRule()));
  f.messages.set(2,{...msg(2),subject:'Order 5'});
  await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
  const start=f.e.now();
@@ -1963,6 +1963,36 @@ test('1.0.58/1.0.59: regel som står still i 3 min får vänta med orsak, nästa
  assert(f.logs.some(l=>/tillbaka till regel rule1/.test(JSON.stringify(l))));
 });
 
-test('1.0.59: en regel får vänta efter 3 minuter, inte 15',()=>{
- const f=fixture();assert.equal(f.e.ruleParkMs(),3*60000);assert.equal(f.e.displayParkMs(),3*60000);
+test('1.0.60: väntetiden är 1 minut som standard och går att ställa in',()=>{
+ const f=fixture();assert.equal(f.e.ruleParkMs(),60000);assert.equal(f.e.displayParkMs(),60000);
+ assert.equal(C.defaults().ruleWaitMinutes,1);
+ f.e.config.ruleWaitMinutes=10;assert.equal(f.e.ruleParkMs(),10*60000);
+ for(const v of [1,3,5,10,30])assert.equal(C.config({...C.defaults(),ruleWaitMinutes:v}).ruleWaitMinutes,v);
+ for(const v of [0,2,15,60,'3',null])assert.throws(()=>C.config({...C.defaults(),ruleWaitMinutes:v}),'ogiltigt värde '+v);
+ const old={...C.defaults()};delete old.ruleWaitMinutes;assert.equal(C.config(old).ruleWaitMinutes,1,'äldre inställningar får 1 minut');
+});
+test('1.0.60: flik som inte svarar beskrivs med typ, mapp och fönster, och glöms när den svarar',async()=>{
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;
+ f.api.tabs.query=async()=>[{id:4,type:'mail',windowId:1,index:0},{id:70,type:'mail',windowId:1,index:2}];
+ f.api.mailTabs={get:async id=>({id,displayedFolder:{name:id===70?'Inkorgen':'Arkiv'}})};
+ f.api.windows={get:async id=>({id,type:'normal'})};
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();f.before.closed=true;
+ f.api.messageDisplay.getDisplayedMessages=id=>id===70?new Promise(()=>{}):Promise.resolve([]);
+ await f.e.tick();
+ const tabs=f.e.displayState().tabs;
+ assert.equal(tabs.length,1);
+ assert.deepEqual({id:tabs[0].id,type:tabs[0].type,folder:tabs[0].folder,windowType:tabs[0].windowType,count:tabs[0].count,closable:tabs[0].closable},{id:70,type:'mail',folder:'Inkorgen',windowType:'normal',count:1,closable:true});
+ assert(tabs[0].since>0);
+ assert(f.debugs.some(t=>/flik 70 \(mejlflik, mapp Inkorgen, huvudfonster\) svarade inte/.test(t)),'loggen säger vilken flik');
+ /* Fliken svarar igen: den glöms. */
+ f.api.messageDisplay.getDisplayedMessages=async()=>[];
+ f.advance(10*60000);await f.e.tick();
+ assert.equal(f.e.displayState().tabs.length,0);
+});
+test('1.0.60: huvudfönstrets första mejlflik går inte att stänga, andra flikar går',()=>{
+ const f=fixture();
+ assert.equal(f.e.tabClosable({type:'mail',index:0}),false);
+ assert.equal(f.e.tabClosable({type:'mail',index:3}),true);
+ assert.equal(f.e.tabClosable({type:'messageDisplay',index:0}),true);
+ assert.equal(f.e.tabClosable({type:'content',index:2}),false);
 });

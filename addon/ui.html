@@ -175,6 +175,8 @@
         </div>
         <div id="notice" role="alert" class="notice" hidden=""></div>
         <button id="displayRetry" type="button" class="button secondary" data-i18n="displayRetry" hidden>Försök igen nu</button>
+        <div id="displayTabs" class="display-tabs" hidden></div>
+        <button id="copyReportNotice" type="button" class="button secondary" data-i18n="copyReportBtn" hidden>Kopiera felrapport</button>
 
         <section id="runGuide" class="run-guide" aria-live="polite">
           <div id="runIcon" class="run-icon">✓</div>
@@ -1166,6 +1168,7 @@ order@fortnox.se, nyheter@klarna.se"
               </div>
               <button id="openLogActivity" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
               <button id="copyErrors" type="button" class="button secondary" data-i18n="copyErrorsBtn" aria-describedby="copyErrorsHelp">Kopiera alla fel</button>
+              <button id="copyReport" type="button" class="button secondary" data-i18n="copyReportBtn">Kopiera felrapport</button>
               <button id="clearErrors" type="button" class="button secondary" data-i18n="clearErrorsBtn" aria-describedby="clearErrorsHelp"><svg class="btn-icon" aria-hidden="true" focusable="false"><use href="#i-clear"></use></svg><span data-i18n="clearErrorsBtn">Rensa åtgärdade fel</span></button>
               <button id="saveErrorAs" type="button" class="button secondary" data-i18n="saveErrorAsBtn" aria-describedby="saveLogAsHelp">Spara fellogg som…</button>
               <button id="saveLogAs" type="button" class="button secondary" data-i18n="saveLogAsBtn" aria-describedby="saveLogAsHelp">Spara logg som…</button>
@@ -1382,6 +1385,16 @@ order@fortnox.se, nyheter@klarna.se"
                     >Flytta nya matchande mejl direkt när de kommer till
                     Inkorgen</span
                   > </label
+                ><label class="field">
+                  <span data-i18n="ruleWaitLabel">Står en regel still – ta nästa regel efter</span>
+                  <select id="ruleWaitMinutes">
+                    <option value="1" data-i18n="ruleWait1">1 minut</option>
+                    <option value="3" data-i18n="ruleWait3">3 minuter</option>
+                    <option value="5" data-i18n="ruleWait5">5 minuter</option>
+                    <option value="10" data-i18n="ruleWait10">10 minuter</option>
+                    <option value="30" data-i18n="ruleWait30">30 minuter</option>
+                  </select>
+                </label
                 ><label class="toggle-label">
                   <input id="learnOn" type="checkbox" checked="" />
                   <span data-i18n="learnOnLabel"

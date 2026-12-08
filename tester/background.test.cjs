@@ -2238,3 +2238,57 @@ test('1.0.59: fönster som inte går att lägga överst hindrar inte läsfönstr
  const tab=await tick.settle(app.readAfter({ruleId:'r1',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'<h@x>',date:+new Date('2026-10-08')}),100);
  assert.ok(Number.isSafeInteger(tab?.id),'läsfönstret visas ändå');
 });
+
+/* ── 1.0.60: flik som inte svarar, väntetid och felrapport ─────────────────── */
+function stuckEngine(app){
+ const E=require(path.join(ROOT,'addon','engine.js'));
+ const stuck=new Map([[70,{id:70,type:'mail',windowId:1,index:2,folder:'Inkorgen',windowType:'normal',since:Date.now(),count:3}],[4,{id:4,type:'mail',windowId:1,index:0,folder:'Arkiv',windowType:'normal',since:Date.now(),count:1}]]);
+ let retried=0;
+ const engine=fakeEngine(app,{displayStuckTabs:stuck,tabClosable:E.prototype.tabClosable,tabLabel:E.prototype.tabLabel,retryDisplay:()=>{retried++;},
+  displayState:()=>({waiting:true,attempts:3,retryAt:Date.now()+60000,tabs:[...stuck.values()]}),ruleState:()=>({active:'r2',parked:[{id:'r1',since:Date.now()-600000,reason:'display'}]})});
+ engine.config={...C.defaults(),dryRun:false,rules:[{id:'r1',name:'Mejl från fortnox.se',enabled:true},{id:'r2',name:'Order',enabled:true}]};
+ return {engine,stuck,retried:()=>retried};
+}
+test('1.0.60: bara flikar som motorn sett hänga kan visas eller stängas',async()=>{
+ const {app,api}=await loadBackground();const {stuck,retried}=stuckEngine(app);
+ const updated=[],removed=[];api.tabs.update=async(id,p)=>{updated.push([id,JSON.stringify(p)]);};api.tabs.remove=async id=>{removed.push(id);};
+ await app.handle({type:'focusStuckTab',tabId:70});
+ assert.deepEqual(updated,[[70,'{"active":true}']],'fliken aktiveras');
+ await assert.rejects(app.handle({type:'focusStuckTab',tabId:99}),'okänd flik avvisas');
+ await assert.rejects(app.handle({type:'closeStuckTab',tabId:70}),'stängning kräver bekräftelse');
+ await assert.rejects(app.handle({type:'closeStuckTab',tabId:4,confirmed:true}),'huvudfönstrets första flik stängs aldrig');
+ await assert.rejects(app.handle({type:'closeStuckTab',tabId:99,confirmed:true}),'okänd flik stängs aldrig');
+ assert.deepEqual(removed,[]);
+ await app.handle({type:'closeStuckTab',tabId:70,confirmed:true});
+ assert.deepEqual(removed,[70]);assert.equal(stuck.has(70),false);assert.equal(retried(),1,'visningskontrollen provas igen');
+ assert(app.logs.some(l=>/anvandaren stangde flik 70 \(mejlflik, mapp Inkorgen, huvudfonster\)/.test(l.data?.detail||'')));
+});
+test('1.0.60: väntetiden sparas, ogiltiga värden avvisas och saknat värde behåller det gamla',async()=>{
+ const stored={config:{...C.defaults(),rules:[{id:'r1',name:'Mejl',enabled:true,source:'inbox',target:'fin',match:'any',conditions:[{field:'domain',op:'equals',value:'example.se'}]}]}};
+ const api=stubApi();api.storage.local.get=async()=>structuredClone(stored);api.storage.local.set=async data=>Object.assign(stored,structuredClone(data));
+ const {app}=await loadBackground(api);
+ const base=()=>({revision:app.engine.config.revision,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true});
+ assert.equal(app.engine.config.ruleWaitMinutes,1,'1 minut som standard');
+ await app.handle({type:'setOptions',...base(),ruleWaitMinutes:10});
+ assert.equal(app.engine.config.ruleWaitMinutes,10);assert.equal(stored.config.ruleWaitMinutes,10,'sparas');
+ await app.handle({type:'setOptions',...base()});
+ assert.equal(app.engine.config.ruleWaitMinutes,10,'saknat värde behåller det gamla');
+ await assert.rejects(app.handle({type:'setOptions',...base(),ruleWaitMinutes:7}));
+ assert.equal(app.engine.config.ruleWaitMinutes,10);
+});
+test('1.0.60: felrapporten har läget, väntande regel, flik som inte svarar och bara två timmars logg',async()=>{
+ const {app,api,tick}=await loadBackground();stuckEngine(app);
+ api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
+ const now=Date.now();
+ app.logs=[C.event('debug',0,now-3*3600000,'gammal rad'),C.event('debug',0,now-600000,'visningskontroll: flik 70 svarade inte')];
+ const text=await app.handle({type:'exportReport'});
+ assert.match(text,/^SORTBRO – FELRAPPORT/);
+ assert.match(text,/Plattform: win x86-64/);
+ assert.match(text,/Bevakning: aktiv/);
+ assert.match(text,/Regel med turen: Order \(r2\)/);
+ assert.match(text,/Vantande regel: Mejl från fortnox.se \(r1\) - orsak display/);
+ assert.match(text,/Flik som inte svarar: 70 \(mejlflik, mapp Inkorgen, huvudfonster\)/);
+ assert.match(text,/visningskontroll: flik 70 svarade inte/);
+ assert.doesNotMatch(text,/gammal rad/,'bara de senaste två timmarna');
+ assert.match(text,/Sekretess: ingen mejltext/);
+});

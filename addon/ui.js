@@ -660,11 +660,24 @@ const I18N={
   noticeStoppedSuffix:' Inga fler automatiska försök görs innan problemet är åtgärdat.',
   noticeSelfHeal:' SortBro kontrollerar själv var mejlet hamnade kl. {time} och häver spärren om svaret är säkert. Du kan också kontrollera själv och välja Rensa spärr och fortsätt.',
   noticeAutoRestart:' SortBro försöker starta om bevakningen automatiskt kl. {time}. Du kan också välja Rensa spärr och fortsätt direkt.',
-  noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}. Svarar Thunderbird inte på 3 minuter fortsätter andra regler kl. {others}.',
+  noticeDisplayWaiting:'Thunderbird svarar inte på frågan om vilket mejl som visas. Inga mejl flyttas medan svaret är osäkert. Nytt försök kl. {time}. Svarar Thunderbird inte på {wait} min fortsätter andra regler kl. {others}.',
   noticeRuleParked:'{rule} väntar sedan kl. {since}: {reason}.',
   noticeRuleNow:'Nu körs {rule}. Turen går tillbaka när orsaken är borta.',
   noticeRuleNone:'Ingen annan regel har mejl att flytta just nu.',
   ruleUnnamed:'En regel',
+  ruleWaitLabel:'Står en regel still – ta nästa regel efter',
+  ruleWait1:'1 minut',ruleWait3:'3 minuter',ruleWait5:'5 minuter',ruleWait10:'10 minuter',ruleWait30:'30 minuter',
+  toastRuleWait:'Nästa regel tas efter {n} min om en regel står still.',
+  stuckTabTitle:'Flik som inte svarar:',
+  stuckTabMail:'Mejlflik',stuckTabMessage:'Meddelandeflik',stuckTabOther:'Flik',
+  stuckTabFolder:'mappen {folder}',stuckTabMain:'huvudfönstret',stuckTabOwn:'eget fönster',
+  stuckTabSince:'sedan kl. {time}, {n} försök',
+  stuckTabGo:'Gå till fliken',stuckTabClose:'Stäng fliken',
+  stuckTabCloseConfirm:'Stänga fliken? Mejlen i den påverkas inte – bara fliken stängs.',
+  toastStuckTabClosed:'Fliken stängdes. Visningskontrollen provas igen.',
+  copyReportBtn:'Kopiera felrapport',
+  reportCopied:'Felrapporten är kopierad. Klistra in den i chatten.',
+  reportManual:'Kopiering nekades. Markera texten och kopiera den själv.',
   noticeRuleRetry:'Nytt försök kl. {time}.',
   parkReason_display:'Thunderbird svarar inte på frågan om vilket mejl som visas',
   parkReason_window:'väntar på läsfönstret',
@@ -1607,11 +1620,24 @@ const I18N={
   noticeStoppedSuffix:' No further automatic attempts will run until the issue is resolved.',
   noticeSelfHeal:' SortBro will check where the message ended up at {time} and lift the lock if the answer is certain. You can also check yourself and choose Clear block and continue.',
   noticeAutoRestart:' SortBro will try to restart monitoring automatically at {time}. You can also choose Clear block and continue right away.',
-  noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}. If Thunderbird has not answered within 3 minutes, other rules continue at {others}.',
+  noticeDisplayWaiting:'Thunderbird did not report which message is displayed. No messages are moved while the answer is unknown. Next try at {time}. If Thunderbird has not answered within {wait} min, other rules continue at {others}.',
   noticeRuleParked:'{rule} has been waiting since {since}: {reason}.',
   noticeRuleNow:'Now running {rule}. The turn goes back when the cause is gone.',
   noticeRuleNone:'No other rule has messages to move right now.',
   ruleUnnamed:'A rule',
+  ruleWaitLabel:'If a rule is stuck – take the next rule after',
+  ruleWait1:'1 minute',ruleWait3:'3 minutes',ruleWait5:'5 minutes',ruleWait10:'10 minutes',ruleWait30:'30 minutes',
+  toastRuleWait:'The next rule is taken after {n} min if a rule is stuck.',
+  stuckTabTitle:'Tab not answering:',
+  stuckTabMail:'Mail tab',stuckTabMessage:'Message tab',stuckTabOther:'Tab',
+  stuckTabFolder:'folder {folder}',stuckTabMain:'main window',stuckTabOwn:'own window',
+  stuckTabSince:'since {time}, {n} tries',
+  stuckTabGo:'Go to tab',stuckTabClose:'Close tab',
+  stuckTabCloseConfirm:'Close the tab? The messages in it are not affected – only the tab is closed.',
+  toastStuckTabClosed:'The tab was closed. The display check is retried.',
+  copyReportBtn:'Copy error report',
+  reportCopied:'The error report is copied. Paste it in the chat.',
+  reportManual:'Copying was denied. Select the text and copy it yourself.',
   noticeRuleRetry:'Next try at {time}.',
   parkReason_display:'Thunderbird does not report which message is displayed',
   parkReason_window:'waiting for the reader window',
@@ -2053,7 +2079,7 @@ function applyTheme(prefs){
   if($('langSv'))$('langSv').classList.toggle('active',currentLang==='sv');
   if($('langEn'))$('langEn').classList.toggle('active',currentLang==='en');
  }
- if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;}
+ if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);}
  applyAppearance(prefs);
  /* Veckostatus: när den senaste automatiska veckokopian skrevs. */
  renderCache(state);
@@ -2564,6 +2590,27 @@ function renderHealth(){
  }
  if(!issues.length)body.append(el('p','',T('healthLegacy')),el('p','',T('healthCheckMove')));
 }
+/* Flikar som inte svarar på visningsfrågan (1.0.60): vilken flik, var och sedan
+   när – med knappar för att gå till fliken eller stänga den. Felrapporten kan
+   kopieras härifrån så länge något väntar eller har stoppat. */
+function renderStuckTabs(state){
+ const box=$('displayTabs'),copy=$('copyReportNotice');
+ if(copy)copy.hidden=$('notice').hidden;
+ if(!box)return;
+ const tabs=state.fault?[]:(state.display?.tabs||[]);
+ box.replaceChildren();box.hidden=!tabs.length;
+ const hm=t=>t?new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';
+ for(const t of tabs){
+  const row=el('div','display-tab');
+  const kind=t.type==='mail'?T('stuckTabMail'):t.type==='messageDisplay'?T('stuckTabMessage'):T('stuckTabOther');
+  const where=t.windowType==='normal'?T('stuckTabMain'):t.windowType==='messageDisplay'?T('stuckTabOwn'):'';
+  const parts=[kind+' '+t.id,t.folder?T('stuckTabFolder').replace('{folder}',t.folder):'',where,T('stuckTabSince').replace('{time}',hm(t.since)).replace('{n}',String(t.count||1))].filter(Boolean);
+  row.append(el('strong','',T('stuckTabTitle')+' '),el('span','',parts.join(' · ')));
+  const go=el('button','button secondary',T('stuckTabGo'));go.type='button';go.dataset.tab=String(t.id);go.dataset.action='go';row.append(go);
+  if(t.closable){const close=el('button','button secondary',T('stuckTabClose'));close.type='button';close.dataset.tab=String(t.id);close.dataset.action='close';row.append(close);}
+  box.append(row);
+ }
+}
 function renderStatus(next){
  state=next;applyTheme(state.prefs);applySeason(state.prefs);renderReaderPause();renderHealth();
  const cfg=state.config,active=cfg.rules.filter(r=>r.enabled).length;
@@ -2608,12 +2655,13 @@ function renderStatus(next){
   const names=(displayWait.rules||[]).map(id=>(cfg.rules||[]).find(r=>r.id===id)?.name||'').filter(Boolean);
   notice.textContent=displayWait.othersFree
    ?T('noticeDisplayParked').replace('{rules}',names.join(', ')||'–').replace('{time}',when)
-   :T('noticeDisplayWaiting').replace('{time}',when).replace('{others}',hm(displayWait.othersAt)||'–');
+   :T('noticeDisplayWaiting').replace('{time}',when).replace('{wait}',String(displayWait.waitMinutes||1)).replace('{others}',hm(displayWait.othersAt)||'–');
   if(displayRetry)displayRetry.hidden=false;
  }else{
   notice.hidden=true;notice.className='notice';notice.textContent='';
   if(displayRetry)displayRetry.hidden=true;
  }
+ renderStuckTabs(state);
  $('lastCheck').textContent=state.lastCheck?T('lastCheckPrefix')+new Date(state.lastCheck).toLocaleTimeString(locale())+' · '+state.stats.checks+T('lastCheckCountSuffix'):T('lastCheckWaiting');
  if($('autoRunInfo')){
   const n=state.config.rules.filter(r=>r.enabled).length;
@@ -4230,7 +4278,7 @@ async function loadLogView(){
  for(const [id,kind] of [['logViewErrors','errors'],['logViewTech','technical']])$(id).setAttribute('aria-pressed',String(logView.kind===kind));
  field.value='';$('logViewStatus').textContent=T('logViewLoading');
  try{
-  const text=await rpc(logView.kind==='errors'?'exportErrorLog':'exportTextLog');
+  const text=await rpc(logView.kind==='errors'?'exportErrorLog':logView.kind==='report'?'exportReport':'exportTextLog');
   if($('logModal').hidden)return;
   field.value=String(text??'');field.scrollTop=0;
   $('logViewStatus').textContent=T('logViewUpdated').replace('{time}',new Date().toLocaleTimeString(state?.prefs?.lang==='en'?'en-GB':'sv-SE'));
@@ -4261,6 +4309,30 @@ handle('logViewCopy','click',async()=>{
  else{field.focus();field.select();field.scrollTop=0;toast(T('logViewManual'));}
 });
 handle('logViewClose','click',closeLogView);
+/* Felrapport med ett klick (1.0.60). Nekas urklipp visas rapporten i loggfönstret
+   så att den kan markeras och kopieras för hand. */
+let copyingReport=false;
+async function copyReport(){
+ if(copyingReport)return;copyingReport=true;
+ try{
+  const text=(DEMO?T('copyErrorsDemo')+'\r\n\r\n':'')+await rpc('exportReport');
+  if(await writeErrorClipboard(text))toast(T('reportCopied'));
+  else if(openLogView('report'))toast(T('reportManual'));
+ }catch(e){alertError(e);}
+ finally{copyingReport=false;}
+}
+for(const id of ['copyReport','copyReportNotice'])handle(id,'click',copyReport);
+handle('displayTabs','click',async event=>{
+ const button=event.target?.closest?.('button[data-tab]');if(!button)return;
+ const tabId=Number(button.dataset.tab);if(!Number.isSafeInteger(tabId))return;
+ button.disabled=true;
+ try{
+  if(button.dataset.action==='close'){
+   if(!confirm(T('stuckTabCloseConfirm')))return;
+   renderStatus(await rpc('closeStuckTab',{tabId,confirmed:true}));toast(T('toastStuckTabClosed'));
+  }else renderStatus(await rpc('focusStuckTab',{tabId}));
+ }catch(e){alertError(e);}finally{button.disabled=false;}
+});
 handle('logModal','click',event=>{if(event.target===$('logModal'))closeLogView();});
 handle('logModal','keydown',event=>{
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeLogView();return;}
@@ -4304,10 +4376,10 @@ handle('lang','change',async()=>switchLanguage($('lang').value));
 function optionsPayload(){
  return {revision:state.config.revision,moveMode:$('moveMode').value,hourly:$('hourly').checked,sweepMinutes:Number($('sweepMinutes').value),
   newInboxDirect:$('newInboxDirect').checked,openWindow:$('openWindow').checked,verbose:$('verbose').checked,fileLog:$('fileLog').checked,
-  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked};
+  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1)};
 }
 handle('moveMode','change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));toast($('moveMode').value==='direct'?T('toastModeDirect'):T('toastModeRead'));});
-for(const id of ['openWindow','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
+for(const id of ['openWindow','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
 handle('backupNow','click',async()=>{
  const r=await rpc('backupNow');
  const info=$('backupInfo');

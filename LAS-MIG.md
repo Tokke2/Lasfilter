@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.60
+
+- **Väntetiden går att ställa in, 1 minut som standard.** Under **Inställningar → Sortering & säkerhet** väljer du hur länge en regel får stå still innan nästa regel tas: 1, 3, 5, 10 eller 30 minuter.
+- **Du ser vilken flik som inte svarar.** När Thunderbird inte svarar på frågan om vilket mejl som visas står fliken under beskedet överst. Där ser du typ (mejlflik eller meddelandeflik), mapp, fönster, sedan när och antal försök. Med **Gå till fliken** kommer du direkt dit. **Stäng fliken** stänger den efter att du bekräftat. Huvudfönstrets första mejlflik kan inte stängas. Samma uppgifter skrivs i loggen.
+- **Kopiera felrapport.** En knapp under **Aktivitet**, och i beskedet överst när något väntar, kopierar en rapport till urklipp. Den innehåller versioner, läget just nu, regeln med turen, väntande regler med orsak, flikar som inte svarar, ej åtgärdade fel och de senaste två timmarnas tekniska logg. Ingen mejltext ingår. Regelnamn och mappnamn kan finnas med. Nekas urklipp visas rapporten i loggfönstret så att du kan kopiera den själv.
+
 ## Nyheter i 1.0.59
 
 - **3 minuter i stället för 15.** Står en regel still i 3 minuter tas nästa regel. Turen går tillbaka när orsaken är borta.

@@ -16,6 +16,8 @@ class Engine {
   /* En regel i taget (1.0.58): activeRule är regeln som körs nu, ruleParks de
      regler som fått vänta (med orsak och sedan när). */
   this.activeRule=null;this.ruleParks=new Map();this.ruleWaitReason=new Map();
+  /* Flikar som inte svarar på visningsfrågan (1.0.60): typ, mapp, sedan när. */
+  this.displayStuckTabs=new Map();this.tabInfo=new Map();
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -140,18 +142,20 @@ class Engine {
  displayOk(){
   if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)'+(this.displayWaits?.size?' - vantande regler ('+this.displayWaits.size+') fortsatter':''));
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
+  this.displayStuckTabs.clear();
   /* Thunderbird svarar igen: tillbaka till regeln som fick vänta på svaret. */
   for(const [id,park] of [...(this.ruleParks||new Map())].reverse())if(park.reason==='display')this.unparkRule(id,'Thunderbird svarar igen');
   try{this.hooks.displayOk?.();}catch{}
  }
  displayState(){
   const othersAt=this.displayWaitStart?this.displayWaitStart+this.displayParkMs():0;
-  return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0,othersAt,othersFree:this.displayOthersFree(),rules:[...(this.displayWaits||new Map()).keys()]};
+  return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0,othersAt,othersFree:this.displayOthersFree(),rules:[...(this.displayWaits||new Map()).keys()],
+   waitMinutes:Number(this.config.ruleWaitMinutes)||1,tabs:[...this.displayStuckTabs.values()].map(t=>({id:t.id,type:t.type,windowId:t.windowId,index:t.index,folder:t.folder,windowType:t.windowType,since:t.since,count:t.count,closable:this.tabClosable(t)}))};
  }
- /* 1.0.56+: har visningskontrollen inte svarat på 3 minuter (1.0.59, förut 15) får regler som inte
+ /* 1.0.56+: har visningskontrollen inte svarat på inställd tid (ruleWaitMinutes, standard 1 min sedan 1.0.60) får regler som inte
     själva väntar på svaret fortsätta. Regeln vars mejl väntar står kvar och tas
     igen först när Thunderbird svarar (displayOk nollställer allt). */
- displayParkMs(){return this.hooks.displayParkMs??3*60000;}
+ displayParkMs(){return this.hooks.displayParkMs??(Number(this.config.ruleWaitMinutes)||1)*60000;}
  displayOthersFree(){return !!this.displayWaitStart&&this.displayFailures>0&&this.now()-this.displayWaitStart>=this.displayParkMs();}
  displayBlocks(ruleId){
   if(!(this.displayRetryAt&&this.now()<this.displayRetryAt))return false;
@@ -199,13 +203,13 @@ class Engine {
   try{
    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),limit);
    const messages=normalize(raw,false);
-   if(messages)return messages;
+   if(messages){this.displayStuckTabs.delete(tab.id);return messages;}
   }catch{}
   if(typeof this.api.messageDisplay.getDisplayedMessage==='function'){
    try{
     const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessage(tab.id),limit);
     const messages=normalize(raw,true);
-    if(messages)return messages;
+    if(messages){this.displayStuckTabs.delete(tab.id);return messages;}
    }catch{}
   }
   /* Tredje vägen, bara i mejlflikar: de markerade mejlen. Det som visas i en
@@ -216,17 +220,45 @@ class Engine {
     const raw=await this.withTimeout(this.api.mailTabs.getSelectedMessages(tab.id),limit);
     if(Array.isArray(raw?.messages)&&!raw.id){
      if(!this.selectedFallbackLogged){this.selectedFallbackLogged=true;this.debug('visningskontroll: flik '+tab.id+' svarade via markerade mejl');}
-     return raw.messages;
+     this.displayStuckTabs.delete(tab.id);return raw.messages;
     }
    }catch{}
   }
-  this.debug('visningskontroll: flik '+tab.id+' ('+(tab.type||'okand')+') svarade inte');
+  /* Vilken flik är det? Typ, mapp och fönster sparas och visas i appen och i
+     felrapporten, så att man kan gå till fliken eller stänga den. */
+  const info=await this.describeTab(tab),prev=this.displayStuckTabs.get(tab.id);
+  const stuck={...info,since:prev?.since||this.now(),count:(prev?.count||0)+1};
+  this.displayStuckTabs.set(tab.id,stuck);
+  this.debug('visningskontroll: flik '+tab.id+' ('+this.tabLabel(stuck)+') svarade inte'+(stuck.count>1?' - forsok '+stuck.count:''));
   throw new C.RuleError('display_error');
  }
+ /* Beskriv en flik utan mejlinnehåll: typ, mappnamn (mejlflik) och fönstertyp.
+    Varje fråga har egen kort tidsgräns; svaret sparas en minut. */
+ async describeTab(tab){
+  const cached=this.tabInfo.get(tab.id);
+  if(cached&&this.now()-cached.at<60000)return cached;
+  const info={id:tab.id,type:String(tab.type||''),windowId:Number.isSafeInteger(tab.windowId)?tab.windowId:null,index:Number.isSafeInteger(tab.index)?tab.index:null,folder:'',windowType:'',at:this.now()};
+  if(info.type==='mail'&&typeof this.api.mailTabs?.get==='function'){
+   try{const mt=await this.withTimeout(this.api.mailTabs.get(tab.id),1500);info.folder=String(mt?.displayedFolder?.name||'').replace(/[<>"]/g,'').slice(0,80);}catch{}
+  }
+  if(info.windowId!==null&&typeof this.api.windows?.get==='function'){
+   try{const w=await this.withTimeout(this.api.windows.get(info.windowId),1500);info.windowType=String(w?.type||'').slice(0,20);}catch{}
+  }
+  if(this.tabInfo.size>50)this.tabInfo.clear();
+  this.tabInfo.set(tab.id,info);return info;
+ }
+ tabLabel(t){
+  const kind=t.type==='mail'?'mejlflik':t.type==='messageDisplay'?'meddelandeflik':(t.type||'okand flik');
+  const where=t.windowType==='normal'?'huvudfonster':t.windowType==='messageDisplay'?'eget fonster':t.windowType||'';
+  return [kind,t.folder?'mapp '+t.folder:'',where].filter(Boolean).join(', ');
+ }
+ /* Huvudfönstrets första mejlflik går inte att stänga. Andra flikar går. */
+ tabClosable(t){return t.type==='messageDisplay'||t.type==='mail'&&Number.isSafeInteger(t.index)&&t.index>0;}
  async readDisplayed(strict=false){
   const ids=new Set(),tabs=await this.withTimeout(this.api.tabs.query({}),this.displayTimeoutMs(2500));
   if(!Array.isArray(tabs))throw new C.RuleError('display_error');
   const mailTabs=tabs.filter(tab=>['mail','messageDisplay'].includes(tab?.type));
+  for(const id of [...this.displayStuckTabs.keys()])if(!mailTabs.some(t=>t.id===id))this.displayStuckTabs.delete(id);
   await Promise.all(mailTabs.map(async tab=>{
    try{
     const messages=await this.readDisplayedTab(tab);

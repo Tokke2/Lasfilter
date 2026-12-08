@@ -1860,3 +1860,57 @@ test('1.0.56: före-mejl öppnar inget läsfönster medan visningskontrollen vä
  f.advance(Math.max(0,retryAt-f.e.now())+1);await f.e.tick();f.advance(3000);await f.e.tick();
  assert.equal(f.api.calls.length,1,'flyttas när visningen går att kontrollera');
 });
+
+/* 1.0.57: visningskontrollen svarade inte på hela natten och alla regler stod
+   still. Efter 15 minuter fortsätter andra regler; regeln som väntar på svaret
+   tas igen så fort Thunderbird svarar. */
+test('1.0.57: efter 15 minuter utan visningssvar fortsätter andra regler, den väntande tas när svaret kommer',async()=>{
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;
+ const r2={...base(),id:'rule2',name:'Order',target:'other',conditions:[{field:'subject',op:'contains',value:'Order'}],match:'all',unreadAction:'window',openTiming:'before',readFilter:'unread'};
+ f.e.config.rules.push(r2);
+ f.messages.set(2,{...msg(2),subject:'Order 5',read:false});
+ const calls={rule1:0,rule2:0},closed=new Set();
+ f.e.hooks.beforeMove=async(m,record)=>{calls[record.ruleId]++;return closed.has(record.ruleId);};
+ await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));assert.equal(f.e.pending.size,2);
+ await f.e.tick();
+ closed.add('rule1');
+ const hang=()=>new Promise(()=>{});f.api.messageDisplay.getDisplayedMessages=hang;
+ await f.e.tick();
+ assert(f.e.displayRetryAt>f.e.now(),'visningskontrollen väntar');
+ assert.deepEqual(f.e.displayState().rules,['rule1'],'regeln vars mejl väntar på svaret står kvar');
+ const r2Before=calls.rule2;
+ for(let i=0;i<4;i++){f.advance(3*60000);await f.e.tick();await f.e.tick();}
+ assert.equal(calls.rule2,r2Before,'de första 15 minuterna väntar alla');
+ assert.equal(f.e.displayState().othersFree,false);
+ f.advance(4*60000);await f.e.tick();await f.e.tick();
+ assert.equal(f.e.displayState().othersFree,true,'efter 15 minuter får andra regler fortsätta');
+ assert(calls.rule2>r2Before,'nästa regel tas');
+ assert(f.logs.concat(f.debugs).some(x=>/andra regler fortsatter/.test(JSON.stringify(x))),'det loggas');
+ assert.equal(f.api.calls.length,0,'inget flyttas utan säkert visningssvar');
+ assert.equal(f.e.fault,'');
+ /* Thunderbird svarar igen: den väntande regeln flyttas. */
+ f.api.messageDisplay.getDisplayedMessages=async()=>[];
+ f.advance(6*60000);await f.e.tick();
+ assert.equal(f.e.displayState().rules.length,0,'väntan nollställs');
+ await f.e.tick();f.advance(3000);await f.e.tick();
+ assert.equal(f.api.calls.length,1,'den väntande regelns mejl flyttas');
+ assert.equal(f.api.calls[0].target,'archive');
+});
+test('1.0.57: mejlflik som inte svarar på visade mejl besvaras säkert via markerade mejl',async()=>{
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();f.before.closed=true;
+ f.api.messageDisplay.getDisplayedMessages=id=>id===4?new Promise(()=>{}):Promise.resolve([]);
+ /* Flera sidor markerade: okänt svar, inget flyttas. */
+ f.api.mailTabs={getSelectedMessages:async()=>({id:'mer',messages:[]})};
+ await f.e.tick();f.advance(3000);await f.e.tick();
+ assert.equal(f.api.calls.length,0,'ofullständig lista räknas som okänt');
+ assert(f.e.displayRetryAt>0);
+ /* Markerat mejl är detsamma: det visas, inget flyttas. */
+ f.e.retryDisplay();f.api.mailTabs.getSelectedMessages=async()=>({id:null,messages:[{id:1}]});
+ await f.e.tick();f.advance(3000);await f.e.tick();
+ assert.equal(f.api.calls.length,0,'markerat mejl räknas som visat');
+ /* Inget markerat: säkert svar, mejlet flyttas. */
+ f.api.mailTabs.getSelectedMessages=async()=>({id:null,messages:[]});
+ await f.e.tick();f.advance(3000);await f.e.tick();await f.e.tick();
+ assert.equal(f.api.calls.length,1,'flyttas när flikens markering är känd');
+});

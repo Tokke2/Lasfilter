@@ -12,7 +12,7 @@ class Engine {
   this.busy=false;this.sweeping=0;this.hold=false;this.fault='';this.epoch=0;this.tickSerial=0;this.tickToken=0;this.moveCalls=0;this.lastMoveAt=0;
   /* Visningskontroll som inte svarar i tid: flytten skjuts upp med växande
      väntetid i stället för att hela motorn stoppas. */
-  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
+  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -135,18 +135,36 @@ class Engine {
  displayDelay(attempt){return [5000,15000,30000,60000,120000][attempt-1]??300000;}
  displayMaxFailures(){return this.hooks.displayMaxFailures??10;}
  displayOk(){
-  if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)');
-  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;
+  if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)'+(this.displayWaits?.size?' - vantande regler ('+this.displayWaits.size+') fortsatter':''));
+  this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
   try{this.hooks.displayOk?.();}catch{}
  }
- displayState(){return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0};}
- retryDisplay(){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.change();}
+ displayState(){
+  const othersAt=this.displayWaitStart?this.displayWaitStart+this.displayParkMs():0;
+  return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0,othersAt,othersFree:this.displayOthersFree(),rules:[...(this.displayWaits||new Map()).keys()]};
+ }
+ /* 1.0.56+: har visningskontrollen inte svarat på 15 minuter får regler som inte
+    själva väntar på svaret fortsätta. Regeln vars mejl väntar står kvar och tas
+    igen först när Thunderbird svarar (displayOk nollställer allt). */
+ displayParkMs(){return this.hooks.displayParkMs??15*60000;}
+ displayOthersFree(){return !!this.displayWaitStart&&this.displayFailures>0&&this.now()-this.displayWaitStart>=this.displayParkMs();}
+ displayBlocks(ruleId){
+  if(!(this.displayRetryAt&&this.now()<this.displayRetryAt))return false;
+  if(this.displayWaits?.has(ruleId)||!this.displayOthersFree())return true;
+  if(!this.displayOthersLogged){
+   this.displayOthersLogged=true;
+   this.log('debug',0,'visningskontrollen har inte svarat pa '+Math.round(this.displayParkMs()/60000)+' min - andra regler fortsatter, vantande regler: '+[...this.displayWaits.keys()].join(', '));
+  }
+  return false;
+ }
+ retryDisplay(){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.change();}
  /* En osäker visningskontroll betyder "vet inte" – då flyttas ingenting just nu.
     Att vänta är lika säkert som att stoppa, men bevakningen ska inte fastna i
     en spärr bara för att Thunderbird är långsam. Vi fortsätter försöka med
     växande paus; efter taket väntar vi fem minuter i taget. */
  deferDisplay(error){
   const reason=H.reason(error),max=this.displayMaxFailures();
+  if(!this.displayFailures||!this.displayWaitStart)this.displayWaitStart=this.now();
   this.displayFailures=Math.min(max,this.displayFailures+1);
   const wait=this.displayDelay(this.displayFailures);
   this.displayRetryAt=this.now()+wait;
@@ -185,7 +203,19 @@ class Engine {
     if(messages)return messages;
    }catch{}
   }
-  this.debug('visningskontroll: flik '+tab.id+' svarade inte');
+  /* Tredje vägen, bara i mejlflikar: de markerade mejlen. Det som visas i en
+     mejlflik är alltid markerat, så listan är minst lika stor som den visade –
+     ett säkert svar, ingen gissning. Finns fler sidor räknas svaret som okänt. */
+  if(tab.type==='mail'&&typeof this.api.mailTabs?.getSelectedMessages==='function'){
+   try{
+    const raw=await this.withTimeout(this.api.mailTabs.getSelectedMessages(tab.id),limit);
+    if(Array.isArray(raw?.messages)&&!raw.id){
+     if(!this.selectedFallbackLogged){this.selectedFallbackLogged=true;this.debug('visningskontroll: flik '+tab.id+' svarade via markerade mejl');}
+     return raw.messages;
+    }
+   }catch{}
+  }
+  this.debug('visningskontroll: flik '+tab.id+' ('+(tab.type||'okand')+') svarade inte');
   throw new C.RuleError('display_error');
  }
  async readDisplayed(strict=false){
@@ -398,7 +428,7 @@ class Engine {
  async autoRestart(){
   if(!this.canAutoRestart())return false;
   const code=this.fault;
-  this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.invalidateFolders();
+  this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.invalidateFolders();
   try{await this.saveHealth();}catch{return false;}
   this.log('debug',0,'motorn startades om automatiskt efter stopp ('+code+')');
   this.change();if(this.pending.size)this.hooks.kick?.();
@@ -449,7 +479,7 @@ class Engine {
   if(confirmed||notMoved)await this.persist({phase:'journal_confirmation',called:null});
   if(list.length)this.log('debug',0,'sjalvlakning: osakra flyttar kontrollerade bekraftade='+confirmed+' ej_flyttade='+notMoved+' oklara='+unresolved);
   if(!unresolved&&this.fault==='uncertain_move'&&!this.blocked()){
-   this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.invalidateFolders();
+   this.fault='';this.failure=null;this.displayFailures=0;this.displayRetryAt=0;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;this.invalidateFolders();
    await this.saveHealth();
    this.log('debug',0,'sjalvlakning: sparren for osaker flytt havdes automatiskt - alla forsok ar nu kanda');
    if(this.pending.size)this.hooks.kick?.();
@@ -782,7 +812,7 @@ class Engine {
       Väntar något Före-mejl gäller väntetiden fortfarande – annars började
       uppskjutningen om från 5 s vid varje kontroll. */
    const anyBefore=jobs.some(j=>this.beforeRule(this.config.rules.find(r=>r.id===j.record.ruleId),j.record));
-   if(allDirect&&!anyBefore&&this.displayFailures){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;}
+   if(allDirect&&!anyBefore&&this.displayFailures){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;}
    if(!allDirect&&this.now()>=this.displayRetryAt){
     try{shown=await this.displayed();}
     catch(error){if(error?.phase!=='display_check')throw error;if(!this.deferDisplay(error))return;}
@@ -878,7 +908,7 @@ class Engine {
     /* Visningskontrollen svarar inte just nu: inget Före-mejl kan flyttas förrän
        den svarar igen. Öppna inga nya läsfönster under tiden – förr öppnades ett
        nytt fönster för nästa mejl varje gång kontrollen misslyckades. */
-    if(this.displayRetryAt&&this.now()<this.displayRetryAt){job.waitingWindow=true;job.hiddenSince=null;return 'display_wait';}
+    if(this.displayBlocks(rule.id)){job.waitingWindow=true;job.hiddenSince=null;return 'display_wait';}
     if(!job.record.openedBefore){job.record.openedBefore=true;job.hiddenSince=null;phase='journal_before';await this.persist();}
     if(!this.enabled()||epoch!==this.epoch)return;
     if(!this.hooks.beforeMove||!await this.step('reader_receipt',()=>this.hooks.beforeMove(m,job.record))){job.waitingWindow=true;return;}
@@ -930,6 +960,7 @@ class Engine {
    if(!called&&error?.phase==='display_check'&&this.pending.get(job.id)===job){
     job.hiddenSince=null;job.waitingWindow=false;
     if(job.record.stage!=='pending'){job.record.stage='pending';await this.persist().catch(()=>{});}
+    if(job.record.ruleId&&!this.displayWaits.has(job.record.ruleId))this.displayWaits.set(job.record.ruleId,this.now());
     this.deferDisplay(error);return 'display_deferred';
    }
    /* Mejlet kunde inte läsas i tid (Thunderbird var upptaget). Ingen flytt har

@@ -333,6 +333,10 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  w.eval('state.display={waiting:true,attempts:10,retryAt:Date.now()+60000};renderStatus(state)');
  check(!el('notice').hidden&&/svarar inte/.test(txt('notice')),'väntan på Thunderbird visas som ett eget besked');
  check(!el('displayRetry').hidden,'det går att försöka igen direkt');
+ check(/15 minuter/.test(txt('notice'))&&/andra regler/.test(txt('notice')),'texten säger att andra regler fortsätter efter 15 minuter');
+ w.eval("state.display={waiting:true,attempts:10,retryAt:Date.now()+60000,othersFree:true,othersAt:Date.now()-1000,rules:[(state.config.rules[0]||{}).id||'x']};renderStatus(state)");
+ check(/Andra regler fortsätter/.test(txt('notice')),'efter 15 minuter: andra regler fortsätter');
+ check(!/\{rules\}|\{time\}|\{others\}/.test(txt('notice')),'inga platshållare kvar i texten');
  w.eval('state.display=JSON.parse(\''+String(savedDisplay).replace(/'/g,"\\'")+'\');renderStatus(state)');
 
  w.eval('showView("rules")');

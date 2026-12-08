@@ -778,7 +778,11 @@ class Engine {
    /* null = okänt visningsläge: jobb som väntar på stängd visning får vänta,
       direktjobb påverkas inte. */
    let shown=allDirect?new Set():null;
-   if(allDirect&&this.displayFailures){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;}
+   /* Direktjobb behöver ingen visningskontroll, så en gammal uppskjutning nollställs.
+      Väntar något Före-mejl gäller väntetiden fortfarande – annars började
+      uppskjutningen om från 5 s vid varje kontroll. */
+   const anyBefore=jobs.some(j=>this.beforeRule(this.config.rules.find(r=>r.id===j.record.ruleId),j.record));
+   if(allDirect&&!anyBefore&&this.displayFailures){this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;}
    if(!allDirect&&this.now()>=this.displayRetryAt){
     try{shown=await this.displayed();}
     catch(error){if(error?.phase!=='display_check')throw error;if(!this.deferDisplay(error))return;}
@@ -802,7 +806,8 @@ class Engine {
     if(!direct&&this.now()-job.hiddenSince<2000)continue;
     const callsBefore=this.moveCalls;
     /* Svarade mejlet inte i tid är Thunderbird upptaget: avsluta kontrollen. */
-    if(await this.process(job,epoch,batchState)==='read_deferred')break;
+    const outcome=await this.process(job,epoch,batchState);
+    if(outcome==='read_deferred'||outcome==='display_deferred')break;
     /* Högst en flytt per kontroll. Nästa mejl tas i nästa kontroll, efter pausen. */
     if(this.moveCalls!==callsBefore){moved=true;break;}
    }
@@ -825,6 +830,8 @@ class Engine {
    }
   }
  }
+ /* Regeln visar mejlet i läsfönstret före flytten (och inte "flytta först"). */
+ beforeRule(rule,record){return !!(rule&&record?.unread&&rule.readAfterMove!==true&&rule.openTiming==='before'&&(rule.unreadAction==='window'||((rule.unreadAction||'default')==='default'&&this.config.openWindow!==false)));}
  readRetryMs(){return this.hooks.readRetryMs??[60000,120000,300000,600000];}
  /* Paus mellan två flyttar (ms). I tester (ackTimeout satt) är den 0. */
  moveGap(){return this.hooks.moveGapMs??(this.hooks.ackTimeout!==undefined?0:1000);}
@@ -865,9 +872,13 @@ class Engine {
       läsfönstret för det förra är stängt – ett fönster åt gången, som Före. */
    const readAfter=rule.readAfterMove===true&&!this.config.dryRun&&!this.trialActive(rule);
    if(readAfter&&await this.hooks.afterBusy?.()){job.waitingWindow=true;job.hiddenSince=null;return;}
-   const before=!readAfter&&job.record.unread&&rule.openTiming==='before'&&(rule.unreadAction==='window'||((rule.unreadAction||'default')==='default'&&this.config.openWindow!==false));
+   const before=!readAfter&&this.beforeRule(rule,job.record);
    if(before&&this.trialActive(rule)){await this.dropId(job.id);return;}
    if(before&&!this.config.dryRun){
+    /* Visningskontrollen svarar inte just nu: inget Före-mejl kan flyttas förrän
+       den svarar igen. Öppna inga nya läsfönster under tiden – förr öppnades ett
+       nytt fönster för nästa mejl varje gång kontrollen misslyckades. */
+    if(this.displayRetryAt&&this.now()<this.displayRetryAt){job.waitingWindow=true;job.hiddenSince=null;return 'display_wait';}
     if(!job.record.openedBefore){job.record.openedBefore=true;job.hiddenSince=null;phase='journal_before';await this.persist();}
     if(!this.enabled()||epoch!==this.epoch)return;
     if(!this.hooks.beforeMove||!await this.step('reader_receipt',()=>this.hooks.beforeMove(m,job.record))){job.waitingWindow=true;return;}
@@ -919,7 +930,7 @@ class Engine {
    if(!called&&error?.phase==='display_check'&&this.pending.get(job.id)===job){
     job.hiddenSince=null;job.waitingWindow=false;
     if(job.record.stage!=='pending'){job.record.stage='pending';await this.persist().catch(()=>{});}
-    this.deferDisplay(error);return;
+    this.deferDisplay(error);return 'display_deferred';
    }
    /* Mejlet kunde inte läsas i tid (Thunderbird var upptaget). Ingen flytt har
       startat, så jobbet väntar och provas igen: 1, 2, 5 och 10 minuter. Först

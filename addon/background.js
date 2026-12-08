@@ -892,15 +892,34 @@ App.windowClosed=id=>{
 App.windowStillOpen=async id=>{
  try{const tabs=await App.windowCall(B.tabs.query({}));if(!Array.isArray(tabs))return true;if(tabs.some(t=>t.id===id))return true;App.windowClosed(id);return false;}catch{return true;}
 };
+App.closeOrphanReaders=list=>{
+ let closed=0;
+ for(const item of list){
+  try{
+   if(item.view&&typeof item.view.close==='function'){item.view.close();closed++;}
+   else if(Number.isSafeInteger(item.tabId)){Promise.resolve(B.tabs.remove(item.tabId)).catch(()=>{});closed++;}
+  }catch{}
+ }
+ if(closed)App.log('debug',0,'lasfonster utan jobb stangdes ('+closed+' st, blev kvar efter en tidsgrans) - flyttarna fortsatter');
+ setTimeout(()=>App.kick(),500);
+ return closed;
+};
 App.windowOpen=async message=>{
  try{
   const tabs=await App.windowCall(B.tabs.query({})),prefix=B.runtime.getURL('reader.html')+'#';
   if(!Array.isArray(tabs))return true;
+  /* Ett läsfönster utan jobb (blev kvar när öppningen gav upp på tidsgränsen)
+     visar inget mejl som väntar på flytt. Förr spärrade det alla flyttar tills
+     någon stängde det för hand – i loggen från 1.0.52 i 14 timmar. Nu stängs
+     det; just den här kontrollen väntar, nästa får fortsätta. */
+  const orphanTabs=tabs.filter(t=>typeof t.url==='string'&&t.url.startsWith(prefix)&&!App.readers.has(t.url.slice(prefix.length)));
+  if(orphanTabs.length){App.closeOrphanReaders(orphanTabs.map(t=>({tabId:t.id})));return true;}
   if(tabs.some(t=>typeof t.url==='string'&&t.url.startsWith(prefix)&&!App.mailWindows.has(t.id)))return true;
   // Own extension documents remain inspectable in MV2 even when tabs URLs are
-  // redacted without tabs permission. A reader from an earlier session blocks.
+  // redacted without tabs permission. A reader without a live job is closed.
   const views=B.extension?.getViews?.({});
-  if(Array.isArray(views)&&views.some(view=>{const url=view.location?.href;return typeof url==='string'&&url.startsWith(prefix)&&!App.readers.has(url.slice(prefix.length));}))return true;
+  const orphanViews=Array.isArray(views)?views.filter(view=>{const url=view.location?.href;return typeof url==='string'&&url.startsWith(prefix)&&!App.readers.has(url.slice(prefix.length));}):[];
+  if(orphanViews.length){App.closeOrphanReaders(orphanViews.map(view=>({view})));return true;}
  }catch{return true;}
  for(const [id,info] of App.mailWindows){
   if(info.messageId===message.id||(info.folderId===message.folder?.id&&info.headerMessageId===message.headerMessageId)){
@@ -1083,11 +1102,13 @@ App.readerTimeouts=new Map();
 App.READER_RETRY_MS=[60000,120000,300000,600000];
 App.readerTimeoutDefer=(record,failure)=>{
  if(failure?.reason!=='timeout'||!['reader_identity','reader_body','reader_create'].includes(failure?.phase)||!record?.key)return false;
+ /* 1.0.56: efter fyra försök stoppas inte längre bevakningen – en tidsgräns
+    betyder att Thunderbird är upptaget, inte att något är fel. Ingen flytt har
+    startat, så vi fortsätter vänta tio minuter i taget. */
  const count=(App.readerTimeouts.get(record.key)?.count||0)+1;
- if(count>App.READER_RETRY_MS.length){App.readerTimeouts.delete(record.key);return false;}
- const wait=App.READER_RETRY_MS[count-1];
+ const max=App.READER_RETRY_MS.length,wait=App.READER_RETRY_MS[Math.min(count,max)-1];
  App.readerTimeouts.set(record.key,{count,until:Date.now()+wait});
- App.log('debug',0,'fore flytt: lasfonstret svarade inte i tid ('+failure.phase+') - inget flyttat, forsok '+count+' av '+App.READER_RETRY_MS.length+', nytt forsok om '+Math.round(wait/60000)+' min');
+ App.log('debug',0,'fore flytt: lasfonstret svarade inte i tid ('+failure.phase+') - inget flyttat, forsok '+count+', nytt forsok om '+Math.round(wait/60000)+' min');
  return true;
 };
 App.beforeMove=async(message,record)=>{

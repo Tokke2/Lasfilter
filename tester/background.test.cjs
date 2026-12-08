@@ -2149,13 +2149,12 @@ test('före: läsfönster som inte hinner skapas väntar och provas igen, utan s
  assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);
  assert.equal(e.fault,'');assert(app.beforeWindows.get('job')?.confirmed);assert.equal(app.readerTimeouts.has('job'),false);
 });
-test('före: fyra tidsgränser i rad stoppar som förut, andra fel stoppar direkt',async()=>{
+test('1.0.56: tidsgränser i läsfönstret stoppar aldrig bevakningen, efter fyra väntar vi tio minuter i taget',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);
  const record={key:'job',ruleId:'r1'};e.records.set('job',record);
  api.windows.create=()=>new Promise(()=>{});
- for(let i=0;i<4;i++){assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);assert.equal(e.fault,'','försök '+(i+1)+' väntar');tick.advance(11*60000);}
- assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);
- assert.equal(e.fault,'window_error','femte tidsgränsen stoppar');
+ for(let i=0;i<6;i++){assert.equal(await tick.settle(app.beforeMove(w.message,record),400),false);assert.equal(e.fault,'','försök '+(i+1)+' väntar');tick.advance(11*60000);}
+ assert.equal(app.readerTimeouts.get('job').count,6);
  assert.equal(app.readerFailure.reason,'timeout');
 });
 
@@ -2192,4 +2191,32 @@ test('1.0.55: regel med flytta först öppnar inget vanligt Thunderbird-fönster
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);const e=unreadEngine(app);e.config.rules[0].readAfterMove=true;
  assert.equal(await tick.settle(app.openUnread(7,'r1','fin','<h@x>','inbox',+new Date('2026-10-08')),100),99);
  assert.equal(w.opened.length,0,'inget messageDisplay-fönster – läsfönstret sköts av readAfter');
+});
+
+/* 1.0.56: ett läsfönster som blev kvar efter en tidsgräns (inget jobb hör till
+   det) spärrade alla flyttar hela natten. Nu stängs det och flyttarna fortsätter. */
+test('1.0.56: kvarblivet läsfönster utan jobb stängs i stället för att spärra',async()=>{
+ const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
+ let closed=0;const view={location:{href:api.runtime.getURL('reader.html')+'#gammal'},close(){closed++;views.length=0;}};
+ const views=[view];api.extension.getViews=()=>views;
+ assert.equal(await app.windowOpen(w.message),true,'just den här kontrollen väntar');
+ assert.equal(closed,1,'fönstret utan jobb stängdes');
+ assert(app.logs.some(x=>/lasfonster utan jobb stangdes/.test(x.data?.detail||'')));
+ assert.equal(await app.windowOpen(w.message),false,'nästa kontroll får fortsätta');
+});
+test('1.0.56: kvarblivet läsfönster syns som flik: fliken stängs',async()=>{
+ const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
+ w.tabs.set(55,{id:55,windowId:155,type:'content',url:api.runtime.getURL('reader.html')+'#gammal'});
+ assert.equal(await app.windowOpen(w.message),true);
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual([...w.removed],[55]);
+ assert.equal(await app.windowOpen(w.message),false);
+});
+test('1.0.56: läsfönster med levande jobb stängs inte',async()=>{
+ const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
+ app.readers.set('levande',{tabId:56,ready:true,closed:false,data:{}});
+ w.tabs.set(56,{id:56,windowId:156,type:'content',url:api.runtime.getURL('reader.html')+'#levande'});
+ app.mailWindows.set(56,{messageId:1,folderId:'x',headerMessageId:'<o@x>',readerToken:'levande'});
+ assert.equal(await app.windowOpen(w.message),false,'ett annat mejls fönster spärrar inte det här');
+ assert.equal(w.removed.length,0);
 });

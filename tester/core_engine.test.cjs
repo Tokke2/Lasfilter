@@ -1839,3 +1839,24 @@ test('1.0.55: flytta först ersätter Före-fönstret och gäller inte andra reg
  await g.e.enqueue(msg());await drain(g.e);
  assert.equal(g.api.calls.length,1);assert.equal(other.length,0,'regler utan kryss visar inget');
 });
+
+/* 1.0.56: visningskontrollen svarade inte ("flik 9 svarade inte"). Förr öppnades
+   ändå ett nytt läsfönster för nästa Före-mejl varje gång – och Thunderbird hann
+   inte skapa fönstret (reader_create timeout). Nu öppnas inget under väntan. */
+test('1.0.56: före-mejl öppnar inget läsfönster medan visningskontrollen väntar',async()=>{
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();assert.equal(f.before.calls,1);
+ f.before.closed=true;
+ f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ await f.e.tick();/* displayed(true) hänger: väntan börjar */
+ assert(f.e.displayRetryAt>f.e.now(),'visningskontrollen väntar');
+ const calls=f.before.calls,retryAt=f.e.displayRetryAt;
+ for(let i=0;i<3;i++)await f.e.tick();
+ assert.equal(f.before.calls,calls,'inget nytt läsfönster under väntan');
+ assert.equal(f.e.displayRetryAt,retryAt,'väntan börjar inte om vid varje kontroll');
+ assert.equal(f.api.calls.length,0);assert.equal(f.e.fault,'');
+ /* Thunderbird svarar igen: mejlet flyttas som vanligt. */
+ f.api.messageDisplay.getDisplayedMessages=async()=>({messages:[]});
+ f.advance(Math.max(0,retryAt-f.e.now())+1);await f.e.tick();f.advance(3000);await f.e.tick();
+ assert.equal(f.api.calls.length,1,'flyttas när visningen går att kontrollera');
+});

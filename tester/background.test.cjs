@@ -709,11 +709,21 @@ test('före: källa öppnas och klartecken ges först när det verifierade föns
  w.tabs.delete(11);app.windowClosed(11);
  assert.equal(await app.beforeMove(w.message,record),true);assert.equal(w.opened.length,1);
 });
-test('före: misslyckad visning stoppar motorn, ingen flytt eller popup-loop',async()=>{
+test('1.0.61: obekräftad visning lämnar fönstret öppet – ingen flytt, inget stopp, inget nytt fönster',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
  w.readerReady=false;
  assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false);
- assert.equal(e.fault,'window_error');assert.deepEqual(w.removed,[11]);assert.equal(app.beforeWindows.size,0);
+ assert.equal(e.fault,'','bevakningen stoppas inte');assert.deepEqual(w.removed,[],'fönstret stängs inte av SortBro');assert.equal(app.beforeWindows.size,0,'ingen flytt godkänd');
+ assert(app.logs.some(l=>/lamnas oppet tills du stanger det/.test(l.data?.detail||'')));
+ assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false);assert.equal(w.opened.length,1,'inget nytt fönster medan det är öppet');
+ /* Mejltexten visas sent: visningen bekräftas, flytten väntar på att du stänger. */
+ const [token,entry]=[...app.readers.entries()][0];
+ await app.readerRequest({type:'readerReady',token},{id:api.runtime.id,url:api.runtime.getURL('reader.html')+'#'+token,tab:{id:entry.tabId}});
+ await tick.flush(20);
+ assert.equal(app.beforeWindows.get('job')?.confirmed,true,'sen visning bekräftas');assert.equal(app.beforeWindows.get('job')?.closed,false);
+ assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false,'flyttas inte förrän du stänger');
+ app.windowClosed(entry.tabId);
+ assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),true,'du stängde: nu får mejlet flyttas');
 });
 test('före: högst ett källfönster åt gången – även mitt under ett svep (1.0.54)',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('a',{});e.records.set('b',{});
@@ -1641,15 +1651,18 @@ test('MIME-väljaren väljer textalternativ och visar inte HTML eller bilagor du
  assert.equal(payload.parts.length,1);assert.equal(payload.parts[0].body,'Hej världen');assert.equal(payload.attachments[0],'faktura.pdf');
  assert.throws(()=>app.readerParts({contentType:'text/plain',body:'x'.repeat(2*1024*1024+1)}));
 });
-test('kvarvarande läsfönster efter omstart spärrar flytt tills användaren stänger',async()=>{
+test('1.0.61: kvarvarande läsfönster utan jobb lämnas öppet och spärrar inte',async()=>{
  const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
  w.tabs.set(88,{id:88,type:'content',url:api.runtime.getURL('reader.html')+'#old-token'});
- assert.equal(await app.windowOpen(w.message),true);w.tabs.clear();assert.equal(await app.windowOpen(w.message),false);
+ assert.equal(await app.windowOpen(w.message),false);assert.equal(w.tabs.has(88),true,'fönstret stängs inte');assert.deepEqual(w.removed,[]);
 });
-test('sen skapelse av läsfönstret efter timeout städas utan att godkänna flytt',async()=>{
+test('1.0.61: läsfönster som kommer fram efter tidsgränsen lämnas öppet utan att godkänna flytt',async()=>{
  const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
  api.windows.create=()=>new Promise(resolve=>tick.setTimeout(()=>{w.tabs.set(55,{id:55,windowId:155});resolve({id:155,tabs:[{id:55}]});},12000));
- await tick.settle(app.beforeMove(w.message,{key:'job'}),100);await tick.flush(30);assert.equal(w.tabs.size,0);assert.equal(app.beforeWindows.size,0);
+ await tick.settle(app.beforeMove(w.message,{key:'job'}),100);await tick.flush(30);
+ assert.equal(w.tabs.has(55),true,'fönstret lämnas öppet');assert.deepEqual(w.removed,[]);assert.equal(app.beforeWindows.size,0,'ingen flytt godkänd');
+ assert.equal(app.mailWindows.get(55)?.beforeKey,'job','fönstret följs');
+ assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job'}),100),false);assert.equal(e.fault,'');
 });
 test('uppgraderingen väljer Före en gång, bevarar övriga regler och senare egna val',async()=>{
  const rule={id:'r1',name:'Mejl',enabled:true,source:'inbox',target:'fin',match:'any',conditions:[{field:'domain',op:'equals',value:'example.se'}],unreadAction:'window',openTiming:'after'};
@@ -1659,10 +1672,10 @@ test('uppgraderingen väljer Före en gång, bevarar övriga regler och senare e
  assert.equal(app.engine.config.rules[0].target,'fin');assert.equal(app.engine.config.rulesVersion,1);
  stored.config.rules[0].openTiming='after';const again=await loadBackground(api);assert.equal(again.app.engine.config.rules[0].openTiming,'after');
 });
-test('återstart med dolda tabb-URL:er skyddas via egna MV2-dokument',async()=>{
+test('1.0.61: läsfönster från en tidigare session (utan jobb) spärrar inte och stängs inte',async()=>{
  const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
- api.extension.getViews=()=>[{location:{href:api.runtime.getURL('reader.html')+'#old'}}];
- assert.equal(await app.windowOpen(w.message),true);api.extension.getViews=()=>[];assert.equal(await app.windowOpen(w.message),false);
+ let closed=0;api.extension.getViews=()=>[{location:{href:api.runtime.getURL('reader.html')+'#old'},close(){closed++;}}];
+ assert.equal(await app.windowOpen(w.message),false);assert.equal(closed,0);
 });
 test('flytt spärras även när läsfönstrets innehåll har visats men fönstret är öppet',async()=>{
  const {app,tick,api}=await loadBackground();inboxAccount(api);const w=windowApi(api,app);w.message.folder.id='inbox';
@@ -2193,24 +2206,45 @@ test('1.0.55: regel med flytta först öppnar inget vanligt Thunderbird-fönster
  assert.equal(w.opened.length,0,'inget messageDisplay-fönster – läsfönstret sköts av readAfter');
 });
 
-/* 1.0.56: ett läsfönster som blev kvar efter en tidsgräns (inget jobb hör till
-   det) spärrade alla flyttar hela natten. Nu stängs det och flyttarna fortsätter. */
-test('1.0.56: kvarblivet läsfönster utan jobb stängs i stället för att spärra',async()=>{
+/* 1.0.56 stängde läsfönster utan jobb. 1.0.61: SortBro stänger aldrig ett
+   läsfönster självt – fönstret är öppet tills du gör ett val. Ett fönster utan
+   jobb har ingen mejltext och spärrar inte heller flyttarna. */
+test('1.0.61: kvarblivet läsfönster utan jobb (dokument) stängs inte och spärrar inte',async()=>{
  const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
- let closed=0;const view={location:{href:api.runtime.getURL('reader.html')+'#gammal'},close(){closed++;views.length=0;}};
- const views=[view];api.extension.getViews=()=>views;
- assert.equal(await app.windowOpen(w.message),true,'just den här kontrollen väntar');
- assert.equal(closed,1,'fönstret utan jobb stängdes');
- assert(app.logs.some(x=>/lasfonster utan jobb stangdes/.test(x.data?.detail||'')));
- assert.equal(await app.windowOpen(w.message),false,'nästa kontroll får fortsätta');
+ let closed=0;const view={location:{href:api.runtime.getURL('reader.html')+'#gammal'},close(){closed++;}};
+ api.extension.getViews=()=>[view];
+ assert.equal(await app.windowOpen(w.message),false,'flyttarna fortsätter');
+ assert.equal(closed,0,'fönstret stängs inte');
 });
-test('1.0.56: kvarblivet läsfönster syns som flik: fliken stängs',async()=>{
+test('1.0.61: kvarblivet läsfönster utan jobb (flik) stängs inte och spärrar inte',async()=>{
  const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);
  w.tabs.set(55,{id:55,windowId:155,type:'content',url:api.runtime.getURL('reader.html')+'#gammal'});
- assert.equal(await app.windowOpen(w.message),true);
- await new Promise(r=>setImmediate(r));
- assert.deepEqual([...w.removed],[55]);
  assert.equal(await app.windowOpen(w.message),false);
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual([...w.removed],[]);
+});
+test('1.0.61: öppet läsfönster räknas inte som stängt bara för att fliklistan saknar det',async()=>{
+ const {app,api}=await loadBackground();windowApi(api,app);unreadEngine(app);
+ app.readers.set('tok',{tabId:60,ready:true,closed:false,data:{}});
+ app.mailWindows.set(60,{messageId:1,folderId:'x',headerMessageId:'<o@x>',beforeKey:'job',readerToken:'tok'});
+ app.beforeWindows.set('job',{tabId:60,confirmed:true,closed:false});
+ api.extension.getViews=()=>[{location:{href:api.runtime.getURL('reader.html')+'#tok'}}];
+ assert.equal(await app.windowStillOpen(60),true,'dokumentet finns: fönstret är öppet');
+ assert.equal(app.beforeWindows.get('job').closed,false,'ingen flytt medan du läser');
+ api.extension.getViews=()=>[];
+ assert.equal(await app.windowStillOpen(60),false,'stängt på riktigt');
+ assert.equal(app.beforeWindows.get('job').closed,true);
+});
+test('1.0.61: uppdatering väntar medan ett läsfönster är öppet, även efter trettio minuter',async()=>{
+ const {app,api}=await loadBackground();windowApi(api,app);unreadEngine(app);
+ let reloads=0;api.runtime.reload=()=>{reloads++;};
+ app.mailWindows.set(60,{messageId:1,folderId:'x',headerMessageId:'<o@x>',readerToken:'tok'});
+ app.pendingUpdate='9.9.9';app.updateDeadline=Date.now()-1;
+ assert.equal(await app.applyPendingUpdate(),false);assert.equal(reloads,0,'ingen omladdning medan du läser');
+ assert.equal(app.pendingUpdate,'9.9.9','uppdateringen ligger kvar');
+ assert(app.logs.some(l=>/vantar tills lasfonstret stangs/.test(l.data?.detail||'')));
+ app.mailWindows.clear();
+ assert.equal(await app.applyPendingUpdate(),true);assert.equal(reloads,1,'fönstret stängt: nu uppdateras det');
 });
 test('1.0.56: läsfönster med levande jobb stängs inte',async()=>{
  const {app,api}=await loadBackground();const w=windowApi(api,app);unreadEngine(app);

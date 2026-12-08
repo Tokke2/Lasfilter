@@ -724,7 +724,7 @@ App.pulseBody=()=>{
  /* Cache-rensningen behöver inte frågas varannan sekund – en gång i minuten
     räcker, och då är klockan ändå billig att läsa. */
  if(!App.cacheTickAt||now-App.cacheTickAt>60000){
-  App.cacheTickAt=now;App.maybeClearCache();App.maybeWeeklyBackup();
+  App.cacheTickAt=now;App.maybeClearCache();App.maybeWeeklyBackup();App.pruneReaders(now);
   /* En gammal inkorgsbild är bara cache. Efter två TTL:er släpps den, så en
      stor Inkorgen inte ligger kvar i minnet när ingen frågar efter den. */
   if(App.scanCache?.data&&now-App.scanCache.at>App.scanTtl*2)App.invalidateScan();
@@ -922,36 +922,74 @@ App.windowClosed=id=>{
  App.kick();
 };
 App.windowStillOpen=async id=>{
- try{const tabs=await App.windowCall(B.tabs.query({}));if(!Array.isArray(tabs))return true;if(tabs.some(t=>t.id===id))return true;App.windowClosed(id);return false;}catch{return true;}
+ try{
+  const tabs=await App.windowCall(B.tabs.query({}));if(!Array.isArray(tabs))return true;if(tabs.some(t=>t.id===id))return true;
+  /* SortBros eget läsfönster: finns dokumentet kvar är fönstret öppet, även om
+     Thunderbird inte listar fliken. Ett öppet läsfönster får aldrig räknas som
+     stängt – då kunde mejlet flyttas medan du läser. */
+  const info=App.mailWindows.get(id);
+  if(info?.readerToken&&App.readerViewOpen(info.readerToken))return true;
+  App.windowClosed(id);return false;
+ }catch{return true;}
 };
-App.closeOrphanReaders=list=>{
- let closed=0;
- for(const item of list){
-  try{
-   if(item.view&&typeof item.view.close==='function'){item.view.close();closed++;}
-   else if(Number.isSafeInteger(item.tabId)){Promise.resolve(B.tabs.remove(item.tabId)).catch(()=>{});closed++;}
-  }catch{}
+App.readerViewOpen=token=>{
+ try{
+  const url=B.runtime.getURL('reader.html')+'#'+token,views=B.extension?.getViews?.({});
+  return Array.isArray(views)&&views.some(view=>view?.location?.href===url&&view.closed!==true);
+ }catch{return false;}
+};
+/* Läsfönstret är öppet tills du gör ett val (1.0.61): SortBro stänger det aldrig
+   självt. Sant så länge något SortBro-läsfönster är öppet. */
+App.readerWindowOpen=()=>[...App.mailWindows.values()].some(info=>info.readerToken)||[...App.readers.values()].some(entry=>entry.tabId!==null&&!entry.closed);
+/* Ett läsfönster som håller på att skapas (Thunderbird svarade inte i tid) kan
+   dyka upp sent. Under två minuter öppnas inget nytt fönster under tiden. */
+/* En omladdning stänger alla SortBro-fönster. Ett öppet läsfönster väntar på
+   ditt val, så en uppdatering väntar – även efter trettio minuter (1.0.61). */
+App.updateBusy=overdue=>App.readerWindowOpen()||App.engineBusy()&&!overdue;
+App.updateWaitsForReader=()=>{
+ if(!App.readerWindowOpen()){App.updateReaderLogged=false;return false;}
+ if(!App.updateReaderLogged){App.updateReaderLogged=true;App.log('debug',0,'uppdatering till '+App.pendingUpdate+' vantar tills lasfonstret stangs');}
+ return true;
+};
+App.readerCreatePending=(now=Date.now())=>[...App.readers.values()].some(entry=>entry.late&&entry.tabId===null&&!entry.closed&&now-(entry.lateSince||0)<120000);
+App.pruneReaders=(now=Date.now())=>{
+ for(const [token,entry] of App.readers)if(entry.late&&entry.tabId===null&&now-(entry.lateSince||0)>10*60000)App.readers.delete(token);
+};
+/* Fönstret kom fram efter tidsgränsen: det lämnas öppet och följs som vanligt. */
+App.adoptReader=(token,tabId,windowId)=>{
+ const entry=App.readers.get(token);
+ if(!entry||entry.closed||!Number.isSafeInteger(tabId))return false;
+ if(entry.tabId===null)entry.tabId=tabId;
+ if(entry.tabId!==tabId)return false;
+ if(!App.mailWindows.has(tabId)&&entry.meta){
+  const m=entry.meta;App.mailWindows.set(tabId,{messageId:m.messageId,folderId:m.folderId,headerMessageId:m.headerMessageId,beforeKey:m.beforeKey,readerToken:token});
+  App.log('debug',0,m.stage+': lasfonstret kom fram sent - det lamnas oppet tills du stanger det');
+  App.raiseReader(windowId);
  }
- if(closed)App.log('debug',0,'lasfonster utan jobb stangdes ('+closed+' st, blev kvar efter en tidsgrans) - flyttarna fortsatter');
- setTimeout(()=>App.kick(),500);
- return closed;
+ return true;
+};
+/* Mejltexten visades först efter att öppningen slutat vänta. Före flytt räknas
+   visningen som bekräftad om mejlet fortfarande är detsamma. */
+App.confirmLateReader=async entry=>{
+ const m=entry.meta;if(!m)return false;
+ if(m.after){App.log('debug',0,'efter flytt: mejltext visad i SortBro-lasfonster (sent); vantar pa stangning');return true;}
+ let ok=false;try{ok=await m.valid();}catch{ok=false;}
+ if(!ok||entry.closed){App.log('debug',0,'fore flytt: lasfonstret visar mejlet men visningen kunde inte bekraftas - mejlet visas igen nar du har stangt fonstret');return false;}
+ App.beforeWindows.set(m.beforeKey,{tabId:entry.tabId,confirmed:true,closed:!App.mailWindows.has(entry.tabId)});
+ App.readerTimeouts?.delete(m.beforeKey);
+ App.log('debug',0,'fore flytt: mejltext visad i SortBro-lasfonster (sent); vantar pa stangning');
+ App.kick();return true;
 };
 App.windowOpen=async message=>{
  try{
   const tabs=await App.windowCall(B.tabs.query({})),prefix=B.runtime.getURL('reader.html')+'#';
   if(!Array.isArray(tabs))return true;
-  /* Ett läsfönster utan jobb (blev kvar när öppningen gav upp på tidsgränsen)
-     visar inget mejl som väntar på flytt. Förr spärrade det alla flyttar tills
-     någon stängde det för hand – i loggen från 1.0.52 i 14 timmar. Nu stängs
-     det; just den här kontrollen väntar, nästa får fortsätta. */
-  const orphanTabs=tabs.filter(t=>typeof t.url==='string'&&t.url.startsWith(prefix)&&!App.readers.has(t.url.slice(prefix.length)));
-  if(orphanTabs.length){App.closeOrphanReaders(orphanTabs.map(t=>({tabId:t.id})));return true;}
-  if(tabs.some(t=>typeof t.url==='string'&&t.url.startsWith(prefix)&&!App.mailWindows.has(t.id)))return true;
-  // Own extension documents remain inspectable in MV2 even when tabs URLs are
-  // redacted without tabs permission. A reader without a live job is closed.
-  const views=B.extension?.getViews?.({});
-  const orphanViews=Array.isArray(views)?views.filter(view=>{const url=view.location?.href;return typeof url==='string'&&url.startsWith(prefix)&&!App.readers.has(url.slice(prefix.length));}):[];
-  if(orphanViews.length){App.closeOrphanReaders(orphanViews.map(view=>({view})));return true;}
+  /* 1.0.61: SortBro stänger aldrig ett läsfönster självt. Ett läsfönster utan
+     jobb (blev kvar efter en tidsgräns) har ingen mejltext att visa och spärrar
+     inte – förr stoppade ett sådant fönster alla flyttar en hel natt. Ett känt
+     läsfönster som ännu inte följs väntar vi på. */
+  const known=url=>typeof url==='string'&&url.startsWith(prefix)&&App.readers.has(url.slice(prefix.length));
+  if(tabs.some(t=>known(t.url)&&!App.mailWindows.has(t.id)))return true;
  }catch{return true;}
  for(const [id,info] of App.mailWindows){
   if(info.messageId===message.id||(info.folderId===message.folder?.id&&info.headerMessageId===message.headerMessageId)){
@@ -1078,11 +1116,14 @@ App.readerRequest=async(msg,sender)=>{
  if(sender.id!==B.runtime.id||sender.url!==expected||!Number.isSafeInteger(sender.tab?.id)||!entry||entry.closed)throw new C.RuleError('bad_request');
  if(entry.tabId===null)entry.tabId=sender.tab.id;
  if(entry.tabId!==sender.tab.id)throw new C.RuleError('bad_request');
+ if(entry.meta&&!App.mailWindows.has(entry.tabId))App.adoptReader(msg.token,entry.tabId,sender.tab.windowId);
  if(msg.type==='readerData')return {...entry.data,readerPause:App.readerPauseState()};
  if(msg.type==='readerState')return App.readerPauseState();
  if(msg.type==='readerPause')return App.setReaderPause(msg.mode);
  if(msg.type!=='readerReady')throw new C.RuleError('bad_request');
- entry.ready=true;return true;
+ entry.ready=true;
+ if(entry.late)App.confirmLateReader(entry).catch(()=>{});
+ return true;
 };
 /* Läsfönstret läggs överst (1.0.59). Thunderbird kan öppna ett nytt fönster
    bakom huvudfönstret; därför begär vi fokus direkt och en gång till när
@@ -1110,11 +1151,12 @@ App.openSourceReader=async(message,record,opts={})=>{
   phase='reader_identity';App.readerFailure={phase,reason:'not_confirmed'};
   if(!await valid())return null;
   if(App.readerPauseState().paused||pauseEpoch!==App.readerPauseEpoch)return {deferred:true};
-  token=crypto.randomUUID();entry={tabId:null,ready:false,closed:false,data:{...content,subject:String(message.subject||'(utan ämne)'),author:String(message.author||''),date,lang:App.prefs.lang,fontSize:App.prefs.fontSize,theme:App.prefs.theme,after}};
+  token=crypto.randomUUID();entry={tabId:null,ready:false,closed:false,late:false,meta:{messageId:id,folderId,headerMessageId,beforeKey:record.key,after,stage,valid},data:{...content,subject:String(message.subject||'(utan ämne)'),author:String(message.author||''),date,lang:App.prefs.lang,fontSize:App.prefs.fontSize,theme:App.prefs.theme,after}};
   App.readers.set(token,entry);
   phase='reader_create';App.readerFailure={phase,reason:'not_confirmed'};
   const opening=Promise.resolve(B.windows.create({url:B.runtime.getURL('reader.html')+'#'+token,type:'popup',width:900,height:760,allowScriptsToClose:true}));
-  opening.then(async late=>{if(abandoned&&Number.isSafeInteger(late?.id))try{await B.windows.remove(late.id);}catch{}}).catch(()=>{});
+  /* Kommer fönstret fram efter tidsgränsen lämnas det öppet (1.0.61). */
+  opening.then(late=>{if(abandoned&&Number.isSafeInteger(late?.tabs?.[0]?.id))App.adoptReader(token,late.tabs[0].id,late.id);}).catch(()=>{});
   created=await App.windowCall(opening,10000);
   const tab=created?.tabs?.[0]||(Number.isSafeInteger(created?.id)?(await App.windowCall(B.tabs.query({windowId:created.id})))[0]:null);
   if(!Number.isSafeInteger(tab?.id)||entry.tabId!==null&&entry.tabId!==tab.id)throw new Error('reader_tab');
@@ -1131,8 +1173,19 @@ App.openSourceReader=async(message,record,opts={})=>{
    await new Promise(r=>setTimeout(r,250));
   }
  }catch(error){abandoned=true;App.readerFailure={phase,reason:typeof LasHealth!=='undefined'?LasHealth.reason(error):error?.name==='TimeoutError'?'timeout':'api_error'};}
- if(Number.isSafeInteger(created?.id))try{await App.windowCall(B.windows.remove(created.id));if(entry?.tabId!==null)App.windowClosed(entry.tabId);}catch{}
- if(token)App.readers.delete(token);
+ /* 1.0.61: läsfönstret är öppet tills du gör ett val. Fönstret stängs aldrig av
+    SortBro – inte ens när visningen inte hann bekräftas. Visas mejltexten senare
+    bekräftas den då (confirmLateReader); annars visas mejlet igen efter att du
+    stängt fönstret. */
+ abandoned=true;
+ if(entry&&!entry.closed&&entry.tabId!==null&&App.mailWindows.has(entry.tabId)&&await App.windowStillOpen(entry.tabId)){
+  entry.late=true;
+  if(entry.ready)App.confirmLateReader(entry).catch(()=>{});
+  else App.log('debug',0,stage+': lasfonstret ar oppet men visningen ar inte bekraftad an - fonstret lamnas oppet tills du stanger det');
+  return {waiting:true,tabId:entry.tabId};
+ }
+ if(entry&&!entry.closed&&entry.tabId===null&&phase==='reader_create'){entry.late=true;entry.lateSince=Date.now();return null;}
+ if(token&&(!entry||entry.tabId===null||entry.closed))App.readers.delete(token);
  return null;
 };
 
@@ -1168,12 +1221,12 @@ App.beforeMove=async(message,record)=>{
  }
  /* Även mitt under ett svep: högst ett läsfönster åt gången, så inget regnar
     upp – men flyttarna behöver inte vänta tills ett långt svep är klart. */
- if(App.readerPauseState().paused||App.openingWindow||App.afterOpening>0)return false;
+ if(App.readerPauseState().paused||App.openingWindow||App.afterOpening>0||App.readerCreatePending())return false;
  for(const [id,info] of App.mailWindows)if(info.beforeKey&&await App.windowStillOpen(id))return false;
  App.openingWindow=true;
  try{
   const tab=await App.openSourceReader(message,record);
-  if(tab?.deferred)return false;
+  if(tab?.deferred||tab?.waiting)return false;
   if(!tab){
    if(App.readerTimeoutDefer(record,App.readerFailure))return false;
    App.engine?.stop('window_error',{...App.readerFailure,called:false,source:record.source||'',target:record.target||'',ruleId:record.ruleId||''});return false;
@@ -1190,7 +1243,7 @@ App.beforeMove=async(message,record)=>{
    det skrivs i loggen, men bevakningen stoppas inte. */
 App.afterOpening=0;
 App.readAfterBusy=async()=>{
- if(App.afterOpening>0||App.openingWindow||App.readerPauseState().paused)return true;
+ if(App.afterOpening>0||App.openingWindow||App.readerPauseState().paused||App.readerCreatePending())return true;
  for(const [id,info] of App.mailWindows)if(info.readerToken&&await App.windowStillOpen(id))return true;
  return false;
 };
@@ -1211,6 +1264,7 @@ App.readAfter=({targetFolderId='',sourceFolderId='',headerMessageId='',date=NaN}
   try{
    const tab=await App.openSourceReader(message,{key:'after:'+headerMessageId},{after:true});
    if(tab?.deferred){App.log('debug',0,'efter flytt: lasfonster pausat - mejlet ar flyttat men visas inte');return null;}
+   if(tab?.waiting)return tab;
    if(!tab){App.log('error',0,'efter flytt: lasfonstret kunde inte oppnas ('+(App.readerFailure?.phase||'-')+' '+(App.readerFailure?.reason||'-')+') - flytten ar klar');return null;}
    return tab;
   }finally{App.openingWindow=false;}
@@ -1823,6 +1877,7 @@ App.flushWrites=async()=>{
 };
 App.applyPendingUpdate=async()=>{
  if(!App.pendingUpdate)return false;
+ if(App.updateWaitsForReader())return false;
  const overdue=!!App.updateDeadline&&Date.now()>App.updateDeadline;
  if(App.engineBusy()&&!overdue)return false;
  const version=App.pendingUpdate;
@@ -1831,7 +1886,7 @@ App.applyPendingUpdate=async()=>{
  await App.flushWrites();
  /* Spolningen kan ha hunnit starta en flytt. Kontrollera en gång till precis
     före omladdningen; annars väntar vi hellre än att byta mitt i en flytt. */
- if(App.engineBusy()&&!overdue){App.pendingUpdate=version;App.updateDeadline=Date.now()+30*60*1000;App.schedulePulse();return false;}
+ if(App.updateBusy(overdue)){App.pendingUpdate=version;App.updateDeadline=Date.now()+30*60*1000;App.schedulePulse();return false;}
  try{B.runtime.reload();}catch{App.pendingUpdate=version;return false;}
  return true;
 };

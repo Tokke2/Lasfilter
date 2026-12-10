@@ -323,7 +323,29 @@ function validatePair(source,target,sourceCaps,targetCaps){
  if(sourceCaps.canDeleteMessages!==true||targetCaps.canAddMessages!==true)fail('read_only');
 }
 const RULE_WAIT_MINUTES=[1,3,5,10,30];
-function defaults(){return {schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,ruleWaitMinutes:1,rules:[]};}
+/* Viloperiod (1.0.64): vardagar 20:00–08:30 och hela helgen vilar alla regler.
+   Tider är lokala, "HH:MM". */
+const REST_DEFAULT={restOn:true,restFrom:'20:00',restTo:'08:30',restWeekend:true};
+const HHMM=/^([01]\d|2[0-3]):([0-5]\d)$/;
+function restMinutes(text){const m=HHMM.exec(String(text||''));return m?Number(m[1])*60+Number(m[2]):null;}
+/* Vilar regelerna just nu, och till när? until = lokal tid då vilan slutar. */
+function restState(cfg,nowMs){
+ const c={...REST_DEFAULT,...(cfg||{})};
+ if(c.restOn!==true)return {resting:false,until:0};
+ const from=restMinutes(c.restFrom),to=restMinutes(c.restTo);
+ if(from===null||to===null)return {resting:false,until:0};
+ const weekend=d=>c.restWeekend===true&&(d.getDay()===0||d.getDay()===6);
+ const night=d=>{const t=d.getHours()*60+d.getMinutes();return from===to?false:from>to?(t>=from||t<to):(t>=from&&t<to);};
+ const at=(d,mins)=>{const x=new Date(d);x.setHours(Math.floor(mins/60),mins%60,0,0);return x;};
+ const resting=d=>weekend(d)||night(d);
+ const now=new Date(nowMs);
+ if(!resting(now))return {resting:false,until:0};
+ /* Nästa sluttid (to) som inte ligger i en helg. */
+ let end=at(now,to);if(end.getTime()<=nowMs)end=at(new Date(end.getTime()+26*3600000),to);
+ for(let i=0;i<8&&resting(new Date(end.getTime()));i++)end=at(new Date(end.getTime()+26*3600000),to);
+ return {resting:true,until:end.getTime()};
+}
+function defaults(){return {schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,ruleWaitMinutes:1,...REST_DEFAULT,rules:[]};}
 function config(raw){
  if(!raw||raw.schema!==1)fail('bad_schema');
  if(!Number.isSafeInteger(raw.revision)||raw.revision<0||!Number.isSafeInteger(raw.rulesVersion)||raw.rulesVersion<0)fail('bad_schema');
@@ -341,7 +363,10 @@ function config(raw){
  /* Hur länge en regel får stå still innan nästa regel tas (1.0.60). Äldre
     konfigurationer saknar fältet och får standardvärdet 1 minut. */
  const ruleWaitMinutes=raw.ruleWaitMinutes===undefined?1:raw.ruleWaitMinutes;if(!RULE_WAIT_MINUTES.includes(ruleWaitMinutes))fail('bad_schema');
- return {schema:1,revision:raw.revision,rulesVersion:raw.rulesVersion,paused:raw.paused,dryRun:raw.dryRun,moveMode:raw.moveMode,hourly:raw.hourly,sweepMinutes,newInboxDirect,openWindow:raw.openWindow,verbose:raw.verbose,fileLog,autoBackup,autoClear,ruleWaitMinutes,rules:validateRules(raw.rules)};
+ /* Viloperiod (1.0.64). Äldre konfigurationer saknar fälten och får standard. */
+ const rest={};for(const k of Object.keys(REST_DEFAULT))rest[k]=raw[k]===undefined?REST_DEFAULT[k]:raw[k];
+ if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||restMinutes(rest.restFrom)===null||restMinutes(rest.restTo)===null)fail('bad_schema');
+ return {schema:1,revision:raw.revision,rulesVersion:raw.rulesVersion,paused:raw.paused,dryRun:raw.dryRun,moveMode:raw.moveMode,hourly:raw.hourly,sweepMinutes,newInboxDirect,openWindow:raw.openWindow,verbose:raw.verbose,fileLog,autoBackup,autoClear,ruleWaitMinutes,...rest,rules:validateRules(raw.rules)};
 }
 
 /* ── Konfliktvarning: kan två regler matcha samma mejl? ────────────────────
@@ -631,7 +656,7 @@ function readerPauseState(until=0,now=Date.now()){
  if(!Number.isSafeInteger(until)||until< -1)fail('bad_request');
  return {until,paused:until===-1||until>now};
 }
-const api={RULE_WAIT_MINUTES,accountIds,readerPauseDeadline,readerPauseState,senderCondition,addSenderCondition,ruleMatchesSearch,cleanErrorLogs,errorLogText,LIMITS,SEASONS,FIELD_OPS,RuleError,fail,norm,domain,email,validateRule,validateRules,match,firstMatch,targetFor,usableFolder,validatePair,defaults,config,fingerprint,event,cleanLogs,seasonOf,shouldOpenWindow,trialActive,trialDaysLeft,suggestFrom,suggestWords,choiceSummary,countHits,looksLikeEmail,looksLikeDomain,importedCondition,parseImportList,mergeConditions,inboxHints,choiceCondition,choiceRule,ruleFromChoice,countMatches,yearOf,yearFolderName,yearNameOf,conflicts,conditionsPossible,textSetPossible,datePossible,sourcesOverlap,rulesCanCollide,
+const api={RULE_WAIT_MINUTES,REST_DEFAULT,restState,restMinutes,accountIds,readerPauseDeadline,readerPauseState,senderCondition,addSenderCondition,ruleMatchesSearch,cleanErrorLogs,errorLogText,LIMITS,SEASONS,FIELD_OPS,RuleError,fail,norm,domain,email,validateRule,validateRules,match,firstMatch,targetFor,usableFolder,validatePair,defaults,config,fingerprint,event,cleanLogs,seasonOf,shouldOpenWindow,trialActive,trialDaysLeft,suggestFrom,suggestWords,choiceSummary,countHits,looksLikeEmail,looksLikeDomain,importedCondition,parseImportList,mergeConditions,inboxHints,choiceCondition,choiceRule,ruleFromChoice,countMatches,yearOf,yearFolderName,yearNameOf,conflicts,conditionsPossible,textSetPossible,datePossible,sourcesOverlap,rulesCanCollide,
 whyHere,explainRule,conditionText,blockReason,pseudoCondition};
 root.LasCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

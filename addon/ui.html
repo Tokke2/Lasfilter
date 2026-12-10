@@ -1396,6 +1396,24 @@ order@fortnox.se, nyheter@klarna.se"
                   </select>
                 </label
                 ><label class="toggle-label">
+                  <input id="restOn" type="checkbox" checked="" />
+                  <span data-i18n="restOnLabel">Viloperiod – alla regler vilar</span>
+                </label
+                ><div class="rest-times">
+                  <label class="field"
+                    ><span data-i18n="restFromLabel">Vila från</span
+                    ><input id="restFrom" type="time" value="20:00" required=""
+                  /></label
+                  ><label class="field"
+                    ><span data-i18n="restToLabel">till</span
+                    ><input id="restTo" type="time" value="08:30" required=""
+                  /></label>
+                </div
+                ><label class="toggle-label">
+                  <input id="restWeekend" type="checkbox" checked="" />
+                  <span data-i18n="restWeekendLabel">Vila hela helgen (till måndag)</span>
+                </label
+                ><label class="toggle-label">
                   <input id="learnOn" type="checkbox" checked="" />
                   <span data-i18n="learnOnLabel"
                     >Lär av mina egna flyttar och föreslå regler</span

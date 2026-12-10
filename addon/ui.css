@@ -3858,3 +3858,17 @@ th[aria-sort="descending"] .log-sort-mark {
   #logViewText { height: 45vh; font-size: 11px; }
   .log-dialog .modal-actions .button { flex: 1 1 auto; }
 }
+
+/* Viloperiod (1.0.64): två tidsfält bredvid varandra, under varandra på smal skärm. */
+.rest-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.rest-times .field {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.rest-times input[type="time"] {
+  width: 100%;
+}

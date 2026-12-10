@@ -18,7 +18,7 @@ function fixture({dryRun=false,targetAccount='c'}={}){
  get:async id=>structuredClone(messages.get(id)),query:async q=>{queries.push(q.folderId);return {messages:[...messages.values()].filter(m=>m.folder.id===q.folderId&&(q.unread===undefined||m.read===!q.unread)&&(q.headerMessageId===undefined||m.headerMessageId===q.headerMessageId))};},abortList:async()=>{},
  move:async(ids,target)=>{calls.push({ids,target});for(const id of ids){const before=messages.get(id),after={...before,id:id+1000,folder:nodes.get(target)};messages.delete(id);messages.set(after.id,after);await e.onMoved({messages:[before]},{messages:[after]});}}
  }};
- e=new Engine(api,{...C.defaults(),dryRun,rules:[C.validateRule(raw())]},{now:()=>now,ackTimeout:1,persist:async()=>persisted.push(structuredClone(e.recordList()))});
+ e=new Engine(api,{...C.defaults(),restOn:false,dryRun,rules:[C.validateRule(raw())]},{now:()=>now,ackTimeout:1,persist:async()=>persisted.push(structuredClone(e.recordList()))});
  return {e,api,accounts,nodes,messages,calls,queries,persisted,advance:()=>now+=2100};
 }
 test('legacy single-account rules and folder rules do not gain extra accounts',()=>{

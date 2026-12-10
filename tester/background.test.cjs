@@ -710,7 +710,7 @@ test('före: källa öppnas och klartecken ges först när det verifierade föns
  assert.equal(await app.beforeMove(w.message,record),true);assert.equal(w.opened.length,1);
 });
 test('1.0.61: obekräftad visning lämnar fönstret öppet – ingen flytt, inget stopp, inget nytt fönster',async()=>{
- const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
+ const {app,tick,api}=await loadBackground();app.watchReader=()=>{};/* minutgränsen (1.0.64) testas separat */const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
  w.readerReady=false;
  assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false);
  assert.equal(e.fault,'','bevakningen stoppas inte');assert.deepEqual(w.removed,[],'fönstret stängs inte av SortBro');assert.equal(app.beforeWindows.size,0,'ingen flytt godkänd');
@@ -895,7 +895,7 @@ test('äldre konfiguration med brake=true tillåter över 50 träffar vid start'
  api.messages.continueList=async()=>({messages:[]});
  api.messages.abortList=async()=>{};
  api.tabs.query=async()=>[];
- const stored={brake:{r1:[1,2,3]},config:{...C.defaults(),dryRun:true,brake:true,hourly:false,
+ const stored={brake:{r1:[1,2,3]},config:{...C.defaults(),restOn:false,dryRun:true,brake:true,hourly:false,
   rules:[{id:'r1',name:'Lojal',enabled:true,scope:'folder',source:'inbox',sourceAccount:'',target:'fin',match:'all',readFilter:'both',unreadAction:'keep',yearFolders:false,branches:[],conditions:[{field:'domain',op:'equals',value:'lojal.se'}]}]}};
  api.storage={local:{get:async keys=>{const out={};for(const k of [].concat(keys||[]))if(k in stored)out[k]=stored[k];return out;},set:async o=>{Object.assign(stored,o);}}};
  const {app,tick}=await loadBackground(api,{LasEngine:Engine});
@@ -1592,7 +1592,7 @@ test('före: riktig motor + öppnare flyttar först efter stängt, verifierat k�
  const {app,tick,api}=await loadBackground();inboxAccount(api);const w=windowApi(api,app);w.message.folder.id='inbox';
  const Engine=require('../addon/engine.js');
  const rule=C.validateRule({id:'r1',name:'Före',enabled:true,source:'inbox',target:'fin',match:'any',conditions:[{field:'domain',op:'equals',value:'example.se'}],readFilter:'unread',unreadAction:'window',openTiming:'before'});
- let moves=0;const engine=new Engine(api,{...C.defaults(),dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,notify:app.openUnread,ackTimeout:5});app.engine=engine;
+ let moves=0;const engine=new Engine(api,{...C.defaults(),restOn:false,dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,notify:app.openUnread,ackTimeout:5});app.engine=engine;
  api.folders.get=async id=>({id,accountId:'a',name:id,specialUse:[]});api.folders.getFolderCapabilities=async()=>({canAddMessages:true,canDeleteMessages:true});
  api.messages.move=async(ids,target)=>{moves++;const old={...w.message,folder:{...w.message.folder}};w.message.id=199;w.message.folder.id=target;await engine.onMoved({messages:[old]},{messages:[{...w.message}]});};
  await engine.enqueue({...w.message});await tick.settle(engine.tick(),100);assert.equal(w.opened.length,1);assert.equal(moves,0);
@@ -1657,7 +1657,7 @@ test('1.0.61: kvarvarande läsfönster utan jobb lämnas öppet och spärrar int
  assert.equal(await app.windowOpen(w.message),false);assert.equal(w.tabs.has(88),true,'fönstret stängs inte');assert.deepEqual(w.removed,[]);
 });
 test('1.0.61: läsfönster som kommer fram efter tidsgränsen lämnas öppet utan att godkänna flytt',async()=>{
- const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
+ const {app,tick,api}=await loadBackground();app.watchReader=()=>{};/* minutgränsen (1.0.64) testas separat */const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app);e.records.set('job',{});
  api.windows.create=()=>new Promise(resolve=>tick.setTimeout(()=>{w.tabs.set(55,{id:55,windowId:155});resolve({id:155,tabs:[{id:55}]});},12000));
  await tick.settle(app.beforeMove(w.message,{key:'job'}),100);await tick.flush(30);
  assert.equal(w.tabs.has(55),true,'fönstret lämnas öppet');assert.deepEqual(w.removed,[]);assert.equal(app.beforeWindows.size,0,'ingen flytt godkänd');
@@ -1680,7 +1680,7 @@ test('1.0.61: läsfönster från en tidigare session (utan jobb) spärrar inte o
 test('flytt spärras även när läsfönstrets innehåll har visats men fönstret är öppet',async()=>{
  const {app,tick,api}=await loadBackground();inboxAccount(api);const w=windowApi(api,app);w.message.folder.id='inbox';
  const Engine=require('../addon/engine.js'),rule=C.validateRule({id:'r1',name:'Före',enabled:true,source:'inbox',target:'fin',match:'any',conditions:[{field:'domain',op:'equals',value:'example.se'}],readFilter:'unread',unreadAction:'window',openTiming:'before'});
- const engine=new Engine(api,{...C.defaults(),dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,ackTimeout:5});app.engine=engine;
+ const engine=new Engine(api,{...C.defaults(),restOn:false,dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,ackTimeout:5});app.engine=engine;
  api.folders.get=async id=>({id,accountId:'a',name:id,specialUse:[]});api.folders.getFolderCapabilities=async()=>({canAddMessages:true,canDeleteMessages:true});
  let moves=0;api.messages.move=async()=>{moves++;};
  await engine.enqueue({...w.message});await tick.settle(engine.tick(),100);
@@ -1757,7 +1757,7 @@ test('endast rätt läsfönster får ändra paus via sin sessionskanal',async()=
 test('riktig motor: öppet mejl får avslutas under pausen, nästa mejl ligger kvar',async()=>{
  const {app,tick,api}=await loadBackground();inboxAccount(api);const w=windowApi(api,app);w.message.folder.id='inbox';
  const Engine=require('../addon/engine.js'),rule=C.validateRule({id:'r1',name:'Före',enabled:true,source:'inbox',target:'fin',match:'any',conditions:[{field:'domain',op:'equals',value:'example.se'}],readFilter:'unread',unreadAction:'window',openTiming:'before'});
- let moves=0,kicks=0;const engine=new Engine(api,{...C.defaults(),dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,kick:()=>kicks++,ackTimeout:5});app.engine=engine;
+ let moves=0,kicks=0;const engine=new Engine(api,{...C.defaults(),restOn:false,dryRun:false,moveMode:'direct',rules:[rule]},{now:tick.now,persist:async()=>{},beforeMove:app.beforeMove,windowOpen:app.windowOpen,kick:()=>kicks++,ackTimeout:5});app.engine=engine;
  api.folders.get=async id=>({id,accountId:'a',name:id,specialUse:[]});api.folders.getFolderCapabilities=async()=>({canAddMessages:true,canDeleteMessages:true});
  api.messages.move=async(ids,target)=>{moves++;const old={...w.message,folder:{...w.message.folder}};w.message.id+=100;w.message.folder.id=target;await engine.onMoved({messages:[old]},{messages:[{...w.message}]});};
  await engine.enqueue({...w.message});await tick.settle(engine.tick(),100);assert.equal(w.opened.length,1);
@@ -2343,4 +2343,55 @@ test('1.0.62: obekräftat läsfönster som stängs flyttar inget',async()=>{
  app.mailWindows.set(61,{messageId:1,folderId:'inbox',headerMessageId:'<o@x>',beforeKey:'job2',readerToken:'tok2',windowId:161});
  app.windowClosed(61);
  assert.deepEqual(asked,[],'utan bekräftad visning tas inget först');
+});
+
+/* 1.0.64: ett läsfönster får högst en minut på sig att visa mejlet. */
+test('1.0.64: läsfönster som inte visar något på 1 min stängs, mejlet läggs sist och nästa tas',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';
+ const skipped=[];const e=unreadEngine(app,{skipJob:key=>{skipped.push(key);return true;}});e.records.set('job',{});
+ w.readerReady=false;
+ assert.equal(await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100),false);
+ await tick.flush(50);
+ assert.equal(w.removed.length,1,'fönstret som inte visade något stängdes');
+ assert.equal(app.readers.size,0);assert.equal(app.mailWindows.size,0);assert.equal(app.beforeWindows.size,0,'ingen flytt godkänd');
+ assert.deepEqual(skipped,['job'],'mejlet läggs sist i kön');
+ assert(app.readerTimeouts.get('job')?.count>=1,'mejlet tas igen senare');
+ assert.equal(e.fault,'','bevakningen stoppas inte');
+ assert(app.logs.some(l=>/visade inget pa 1 min - stangt, mejlet tas igen senare, nasta mejl tas nu/.test(l.data?.detail||'')));
+ /* Nästa mejl får sitt fönster direkt. */
+ e.records.set('next',{});
+ await tick.settle(app.beforeMove(w.message,{key:'next',ruleId:'r1'}),100);
+ assert.equal(w.opened.length,2,'nästa mejl öppnas');
+});
+test('1.0.64: läsfönster som visar mejlet stängs aldrig av minutgränsen',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';
+ const e=unreadEngine(app,{skipJob:()=>true});e.records.set('job',{});
+ await tick.settle(app.beforeMove(w.message,{key:'job',ruleId:'r1'}),100);
+ tick.advance(10*60000);await tick.flush(50);
+ assert.deepEqual(w.removed,[],'fönstret är öppet tills du stänger det');
+ assert.equal(app.beforeWindows.get('job')?.confirmed,true);
+ assert.equal(await app.staleReader([...app.readers.keys()][0]),false);
+});
+test('1.0.64: sent läsfönster som inte visar något stängs också efter 1 min',async()=>{
+ const {app,tick,api}=await loadBackground();const w=windowApi(api,app);w.message.folder.id='inbox';const e=unreadEngine(app,{skipJob:()=>true});e.records.set('job',{});
+ api.windows.create=()=>new Promise(resolve=>tick.setTimeout(()=>{w.tabs.set(55,{id:55,windowId:155});resolve({id:155,tabs:[{id:55}]});},12000));
+ await tick.settle(app.beforeMove(w.message,{key:'job'}),100);await tick.flush(60);
+ assert.deepEqual(w.removed,[55]);assert.equal(app.mailWindows.size,0);assert.equal(app.beforeWindows.size,0);
+});
+test('1.0.64: viloperiod stoppar automatiska svep',async()=>{
+ const {app}=await loadBackground();let swept=0;fakeEngine(app,{restState:()=>({resting:true,until:0}),sweepAll:async()=>{swept++;return {scanned:0,queued:0};}});
+ const r=await app.autoSweep();assert.equal(r.skipped,'resting');assert.equal(swept,0);
+});
+test('1.0.64: viloperioden sparas, valideras och finns i felrapporten',async()=>{
+ const stored={config:{...C.defaults(),hourly:false,rules:[]}};
+ const api=stubApi();api.storage.local.get=async()=>structuredClone(stored);api.storage.local.set=async data=>Object.assign(stored,structuredClone(data));
+ const {app}=await loadBackground(api);
+ assert.equal(app.engine.config.restOn,true,'på som standard');assert.equal(app.engine.config.restFrom,'20:00');assert.equal(app.engine.config.restTo,'08:30');assert.equal(app.engine.config.restWeekend,true);
+ const base=()=>({revision:app.engine.config.revision,moveMode:'read',hourly:false,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true});
+ await app.handle({type:'setOptions',...base(),restOn:true,restFrom:'21:15',restTo:'07:00',restWeekend:false});
+ assert.equal(stored.config.restFrom,'21:15');assert.equal(stored.config.restTo,'07:00');assert.equal(stored.config.restWeekend,false);
+ await app.handle({type:'setOptions',...base()});
+ assert.equal(app.engine.config.restFrom,'21:15','saknat värde behåller det gamla');
+ await assert.rejects(app.handle({type:'setOptions',...base(),restFrom:'25:00'}));
+ await assert.rejects(app.handle({type:'setOptions',...base(),restOn:'ja'}));
 });

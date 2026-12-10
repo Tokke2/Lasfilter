@@ -355,6 +355,15 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  check(el('displayTabs').hidden,'inga flikar – rutan döljs');
  check(el('ruleWaitMinutes').options.length===5&&[...el('ruleWaitMinutes').options].map(o=>o.value).join()==='1,3,5,10,30','väntetiden kan väljas: 1, 3, 5, 10 eller 30 minuter');
  check(el('ruleWaitMinutes').value==='1','1 minut är förvald');
+ /* 1.0.64: viloperiod och överhoppad flik. */
+ check(el('restOn').checked&&el('restFrom').value==='20:00'&&el('restTo').value==='08:30'&&el('restWeekend').checked,'viloperioden är förvald: 20:00–08:30 och hela helgen');
+ check(el('restFrom').type==='time'&&el('restTo').type==='time','tiderna väljs med tidsfält');
+ w.eval("state.rest={resting:true,until:Date.now()+3600000};renderStatus(state)");
+ check(!el('notice').hidden&&/Viloperiod: alla regler vilar till/.test(txt('notice')),'viloperioden visas i beskedet: "'+txt('notice')+'"');
+ check(!/\{time\}/.test(txt('notice')),'ingen platshållare i vilotexten');
+ w.eval("state.rest={resting:false,until:0};state.display={waiting:false,tabs:[{id:6,type:'messageDisplay',windowId:1,index:1,folder:'',windowType:'normal',since:Date.now()-3600000,count:76,skipped:true,closable:true}]};renderStatus(state)");
+ check(/Meddelandeflik 6/.test(txt('displayTabs'))&&/hoppas över/.test(txt('displayTabs')),'överhoppad flik visas som "hoppas över"');
+ w.eval("state.display={waiting:false,tabs:[]};state.rest=null;renderStatus(state)");
  w.eval('state.display=JSON.parse(\''+String(savedDisplay).replace(/'/g,"\\'")+'\');renderStatus(state)');
 
  w.eval('showView("rules")');

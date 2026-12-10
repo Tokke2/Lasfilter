@@ -101,11 +101,12 @@ App.reportText=async(now=Date.now())=>{
   'Installation: '+(App.selfInfo.installType||'okand'),'Plattform: '+platform,'Sekretess: ingen mejltext. Regelnamn och mappnamn kan finnas med.','',
   '== Lage ==','Bevakning: '+status,'Kö: '+e.pending.size+' vantar, '+e.inflight.size+' pagar, '+e.blocked()+' sparrade',
   'Flyttlage: '+e.config.moveMode+', vantetid fore nasta regel: '+(e.config.ruleWaitMinutes||1)+' min, svep var '+e.config.sweepMinutes+' min',
+  'Viloperiod: '+(e.config.restOn===false?'av':(e.config.restFrom||'20:00')+'-'+(e.config.restTo||'08:30')+(e.config.restWeekend===false?'':' + helg'))+(e.restState?.().resting?' - vilar till '+hm(e.restState().until):''),
   'Senaste svep: '+hm(e.lastSweep),'Regler: '+(e.config.rules||[]).length+' ('+(e.config.rules||[]).filter(r=>r.enabled).length+' aktiva)',
   'Regel med turen: '+(runs.active?name(runs.active):'ingen')];
  for(const p of runs.parked||[])lines.push('Vantande regel: '+name(p.id)+' - orsak '+p.reason+' - sedan '+hm(p.since));
  lines.push('Visningskontroll: '+(display.waiting?'vantar, forsok '+display.attempts+', nasta '+hm(display.retryAt):'svarar'));
- for(const t of display.tabs||[])lines.push('Flik som inte svarar: '+t.id+' ('+e.tabLabel(t)+') sedan '+hm(t.since)+', '+t.count+' forsok');
+ for(const t of display.tabs||[])lines.push('Flik som inte svarar: '+t.id+' ('+e.tabLabel(t)+') sedan '+hm(t.since)+', '+t.count+' forsok'+(t.skipped?' - hoppas over':''));
  lines.push('Lasfonster: '+App.readers.size+' oppna'+(pause.paused?', nya lasfonster pausade':''));
  lines.push('','== Ej atgardade fel ==');
  const errs=C.cleanErrorLogs?C.cleanErrorLogs(App.errorLogs):App.errorLogs;
@@ -571,6 +572,8 @@ App.runAllRules=async(force=false)=>{
    – ett tyst andra försök när kontona inte svarar ännu (vanligt precis vid start),
    – och först därefter en läsbar felrad i loggen. */
 App.autoSweep=async({starting=false}={})=>{
+ /* Viloperiod (1.0.64): inga automatiska svep medan reglerna vilar. */
+ if(App.engine?.restState?.().resting)return {...App.emptySweep,skipped:'resting'};
  const attempt=async()=>{
   try{return {result:await App.runAllRules()};}
   catch(error){return {code:error instanceof C.RuleError?error.code:(error?.name||'Error')};}
@@ -963,7 +966,27 @@ App.updateWaitsForReader=()=>{
  if(!App.updateReaderLogged){App.updateReaderLogged=true;App.log('debug',0,'uppdatering till '+App.pendingUpdate+' vantar tills lasfonstret stangs');}
  return true;
 };
-App.readerCreatePending=(now=Date.now())=>[...App.readers.values()].some(entry=>entry.late&&entry.tabId===null&&!entry.closed&&now-(entry.lateSince||0)<120000);
+App.readerCreatePending=(now=Date.now())=>[...App.readers.values()].some(entry=>entry.late&&entry.tabId===null&&!entry.closed&&now-(entry.lateSince||0)<App.readerAnswerMs);
+/* 1.0.64: varje läsfönster får högst en minut på sig att visa mejlet. Visar det
+   inget på en minut stängs det, mejlet tas igen senare och nästa mejl tas nu.
+   Ett fönster som visar mejltexten stängs aldrig av SortBro (1.0.61). */
+App.readerAnswerMs=60000;
+App.watchReader=token=>{setTimeout(()=>{App.staleReader(token).catch(()=>{});},App.readerAnswerMs+50);};
+App.staleReader=async token=>{
+ const entry=App.readers.get(token);
+ if(!entry||entry.closed||entry.ready||entry.tabId===null)return false;
+ if(Date.now()-(entry.openedAt||0)<App.readerAnswerMs)return false;
+ const tabId=entry.tabId,key=entry.meta?.after?'':entry.meta?.beforeKey||'';
+ try{await App.windowCall(B.tabs.remove(tabId));}catch{App.log('debug',0,'lasfonstret visade inget pa 1 min och kunde inte stangas - det lamnas oppet');return false;}
+ App.windowClosed(tabId);App.readers.delete(token);
+ if(key){
+  const count=(App.readerTimeouts.get(key)?.count||0)+1;
+  App.readerTimeouts.set(key,{count,until:Date.now()+App.readerAnswerMs});
+  App.engine?.skipJob?.(key);
+ }
+ App.log('debug',0,(entry.meta?.stage||'lasfonster')+': lasfonstret visade inget pa 1 min - stangt, mejlet tas igen senare, nasta mejl tas nu');
+ App.kick();return true;
+};
 App.pruneReaders=(now=Date.now())=>{
  for(const [token,entry] of App.readers)if(entry.late&&entry.tabId===null&&now-(entry.lateSince||0)>10*60000)App.readers.delete(token);
 };
@@ -976,6 +999,7 @@ App.adoptReader=(token,tabId,windowId)=>{
  if(!App.mailWindows.has(tabId)&&entry.meta){
   const m=entry.meta;App.mailWindows.set(tabId,{messageId:m.messageId,folderId:m.folderId,headerMessageId:m.headerMessageId,beforeKey:m.beforeKey,readerToken:token,windowId:Number.isSafeInteger(windowId)?windowId:null});
   App.log('debug',0,m.stage+': lasfonstret kom fram sent - det lamnas oppet tills du stanger det');
+  if(!entry.ready){entry.openedAt=Date.now();App.watchReader(token);}
   App.raiseReader(windowId);
  }
  return true;
@@ -1174,7 +1198,7 @@ App.openSourceReader=async(message,record,opts={})=>{
   created=await App.windowCall(opening,10000);
   const tab=created?.tabs?.[0]||(Number.isSafeInteger(created?.id)?(await App.windowCall(B.tabs.query({windowId:created.id})))[0]:null);
   if(!Number.isSafeInteger(tab?.id)||entry.tabId!==null&&entry.tabId!==tab.id)throw new Error('reader_tab');
-  entry.tabId=tab.id;
+  entry.tabId=tab.id;entry.openedAt=Date.now();App.watchReader(token);
   App.mailWindows.set(tab.id,{messageId:id,folderId,headerMessageId,beforeKey:record.key,readerToken:token,windowId:created?.id??tab.windowId});
   App.raiseReader(created?.id??tab.windowId);
   phase='reader_receipt';App.readerFailure={phase,reason:'not_confirmed'};
@@ -1364,7 +1388,7 @@ App.snapshot=()=>{
  const e=App.engine;
  return {config:e.config,prefs:App.prefs,readerPause:App.readerPauseState(),stats:e.stats,queued:e.pending.size,blocked:e.blocked(),inflight:e.inflight.size,
    health:e.healthState?.()||{global:null,holds:[]},fault:e.fault,lastCheck:e.lastCheck,moveMode:e.config.moveMode,hourly:e.config.hourly,sweepMinutes:e.config.sweepMinutes,newInboxDirect:e.config.newInboxDirect,openWindow:e.config.openWindow,
-   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),storageProtected:App.storageProtected,healAt:App.nextHealAt(),lastHeal:App.lastHeal,display:e.displayState?.()||null,ruleRun:e.ruleState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
+   lastSweep:e.lastSweep||null,lastAutoSweep:App.lastAutoSweep,autoRestartAt:App.autoRestartAt(),storageProtected:App.storageProtected,healAt:App.nextHealAt(),lastHeal:App.lastHeal,display:e.displayState?.()||null,rest:e.restState?.()||null,ruleRun:e.ruleState?.()||null,nextAutoSweep:e.config.hourly?((App.lastAutoSweep||e.lastSweep||Date.now())+e.config.sweepMinutes*60000):null,
    enabledRules:e.config.rules.filter(r=>r.enabled).length,installType:App.selfInfo.installType,paths:App.paths,
    backups:App.backups.map((x,i)=>({index:i,time:x.time,count:x.config.rules.length})),
    /* Provkörning och inlärda förslag följer med i statusen så att gränssnittet
@@ -1593,10 +1617,13 @@ App.handle=async msg=>{
    /* Väntetiden innan nästa regel tas (1.0.60). Saknas den behålls den gamla. */
    const ruleWaitMinutes=msg.ruleWaitMinutes===undefined?(e.config.ruleWaitMinutes||1):msg.ruleWaitMinutes;
    if(!C.RULE_WAIT_MINUTES.includes(ruleWaitMinutes))throw new C.RuleError('bad_schema');
+   /* Viloperiod (1.0.64). Saknade fält behåller det gamla värdet. */
+   const rest={};for(const k of Object.keys(C.REST_DEFAULT))rest[k]=msg[k]===undefined?(e.config[k]??C.REST_DEFAULT[k]):msg[k];
+   if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||C.restMinutes(rest.restFrom)===null||C.restMinutes(rest.restTo)===null)throw new C.RuleError('bad_schema');
    const modeChanged=msg.moveMode!==e.config.moveMode;
    const verboseChanged=msg.verbose!==e.config.verbose;
    const backupChanged=msg.autoBackup!==e.config.autoBackup;
-   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,ruleWaitMinutes,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
+   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,ruleWaitMinutes,...rest,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
    App.scheduleSweep();
    if(backupChanged&&msg.autoBackup)App.scheduleAutoBackup();
    if(msg.verbose&&verboseChanged)App.log('debug',0,'detaljlogg aktiverad: svep, trafik och avvisningar visas utan mejlinnehall');
@@ -1979,7 +2006,13 @@ B.messages.onMoved.addListener((old,moved)=>App.ready.then(async()=>{
  await App.learnMove(old,moved,{ours});
  return done;
 }).catch(()=>App.fail('internal_error')));
-B.messageDisplay.onMessagesDisplayed.addListener(()=>App.ready.then(()=>App.engine.tick()).catch(()=>App.fail('display_error')));
+/* 1.0.64: vilket mejl varje flik visar sparas, så att en flik som senare slutar
+   svara fortfarande skyddar just sina mejl. */
+B.messageDisplay.onMessagesDisplayed.addListener((tab,shown)=>App.ready.then(()=>{
+ try{const list=Array.isArray(shown)?shown:Array.isArray(shown?.messages)?shown.messages:shown?[shown]:[];App.engine?.noteDisplayed?.(tab?.id,list);}catch{}
+ return App.engine.tick();
+}).catch(()=>App.fail('display_error')));
+try{B.messageDisplay.onMessageDisplayed?.addListener((tab,m)=>{App.ready.then(()=>App.engine?.noteDisplayed?.(tab?.id,m?[m]:[])).catch(()=>{});});}catch{}
 try{B.windows.onRemoved.addListener(windowId=>{App.windowRemoved(windowId);});}catch{}
 B.tabs.onRemoved.addListener(id=>{App.windowClosed(id);if(App.uiTab===id)App.uiTab=null;if(App.mailTab===id)App.mailTab=null;App.ready.then(()=>App.engine.tick()).catch(()=>{});});
 B.tabs.onActivated.addListener(({tabId})=>B.tabs.get(tabId).then(App.captureTab).catch(()=>{}));

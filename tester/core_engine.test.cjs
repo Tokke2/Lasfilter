@@ -6,7 +6,7 @@ const drain=async(e,max=1000)=>{for(let i=0;i<max&&e.pending.size;i++){const n=e
 const base=()=>({id:'rule1',name:'Fakturor',enabled:true,source:'inbox',target:'archive',match:'all',conditions:[{field:'domain',op:'equals',value:'example.se'},{field:'subject',op:'contains',value:'Faktura'}]});
 const msg=(id=1)=>({id,read:true,folder:{id:'inbox',accountId:'a'},author:'Anna <anna@example.se>',subject:'Faktura 1042',date:new Date('2026-10-08T08:00:00Z'),size:123,headerMessageId:'fake-'+id+'@example.invalid'});
 function fixture(options={}){
- const cfg={...C.defaults(),dryRun:options.dryRun??false,moveMode:options.moveMode||'read',rules:[base()]};let now=Date.UTC(2026,9,8,12);const messages=new Map([[1,msg()]]),shown=new Set(),logs=[],saved=[];let engine;const notifications=[],notifyArgs=[],debugs=[];
+ const cfg={...C.defaults(),restOn:false,dryRun:options.dryRun??false,moveMode:options.moveMode||'read',rules:[base()]};let now=Date.UTC(2026,9,8,12);const messages=new Map([[1,msg()]]),shown=new Set(),logs=[],saved=[];let engine;const notifications=[],notifyArgs=[],debugs=[];
  const folderNode=(id,sub)=>({id,accountId:'a',name:id,specialUse:[],...(sub?{subFolders:sub}:{})});
  const api={tabs:{query:async()=>[{id:4,type:'mail'},{id:8,type:'messageDisplay'},{id:9,type:'content'}]},messageDisplay:{getDisplayedMessages:async id=>[...shown].filter(x=>id===4||options.otherTab&&id===8).map(id=>({id}))},
  accounts:{list:async()=>[{id:'a',rootFolder:{id:'root',accountId:'a',isRoot:true,subFolders:[folderNode('inbox'),folderNode('archive'),folderNode('other',[folderNode('sub1')]),folderNode('brt'),folderNode('third')]}},{id:'b',rootFolder:{id:'rootb',accountId:'b',isRoot:true,subFolders:[folderNode('binbox')]}}]},
@@ -1577,7 +1577,7 @@ test('slow display check waits, then moves once Thunderbird answers again',async
  assert(f.debugs.concat(f.logs.map(x=>x?.data?.detail||'')).some(t=>/visningskontroll/.test(t)));
 });
 test('display check deferral grows, caps and never turns into a manual lock',async()=>{
- const f=fixture();f.e.hooks.displayTimeout=1;f.e.hooks.displayMaxFailures=3;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
+ const f=fixture();f.e.hooks.displayTimeout=1;f.e.hooks.tabSkipMs=Infinity;f.e.hooks.displayMaxFailures=3;f.api.messageDisplay.getDisplayedMessages=()=>new Promise(()=>{});
  await f.e.enqueue(f.messages.get(1));
  const waits=[];
  for(let i=0;i<10;i++){await f.e.tick();if(f.e.displayRetryAt)waits.push(f.e.displayRetryAt);f.advance(10*60000);}
@@ -1865,7 +1865,7 @@ test('1.0.56: före-mejl öppnar inget läsfönster medan visningskontrollen vä
    still. Efter 15 minuter fortsätter andra regler; regeln som väntar på svaret
    tas igen så fort Thunderbird svarar. */
 test('1.0.57/1.0.59: efter 3 minuter utan visningssvar fortsätter andra regler, den väntande tas när svaret kommer',async()=>{
- const f=beforeFixture();f.e.hooks.displayTimeout=1;f.e.config.ruleWaitMinutes=3;
+ const f=beforeFixture();f.e.hooks.displayTimeout=1;f.e.hooks.tabSkipMs=Infinity;f.e.config.ruleWaitMinutes=3;
  const r2={...base(),id:'rule2',name:'Order',target:'other',conditions:[{field:'subject',op:'contains',value:'Order'}],match:'all',unreadAction:'window',openTiming:'before',readFilter:'unread'};
  f.e.config.rules.push(r2);
  f.messages.set(2,{...msg(2),subject:'Order 5',read:false});
@@ -2027,4 +2027,69 @@ test('1.0.62: stängt läsfönster i en regel som väntade ger regeln turen dire
 });
 test('1.0.62: okänt eller redan flyttat mejl ändrar inget',()=>{
  const f=beforeFixture();assert.equal(f.e.readerClosed('finns-inte'),false);
+});
+
+/* 1.0.64: viloperiod vardagar 20:00–08:30 och hela helgen. */
+test('1.0.64: viloperiodens tider: kvällar, nätter och hela helgen till måndag 08:30',()=>{
+ const at=(y,mo,d,h,mi)=>new Date(y,mo-1,d,h,mi).getTime(),cfg=C.defaults();
+ const st=t=>C.restState(cfg,t);
+ assert.equal(st(at(2026,12,10,19,59)).resting,false,'torsdag 19:59 arbetar');
+ assert.equal(st(at(2026,12,10,20,0)).resting,true,'torsdag 20:00 vilar');
+ assert.equal(st(at(2026,12,10,20,0)).until,at(2026,12,11,8,30),'till fredag 08:30');
+ assert.equal(st(at(2026,12,11,8,30)).resting,false,'fredag 08:30 arbetar');
+ assert.equal(st(at(2026,12,11,20,30)).until,at(2026,12,14,8,30),'fredag kväll vilar till måndag 08:30');
+ assert.equal(st(at(2026,12,12,12,0)).resting,true,'lördag vilar');
+ assert.equal(st(at(2026,12,13,23,0)).until,at(2026,12,14,8,30),'söndag kväll till måndag');
+ assert.equal(st(at(2026,12,14,8,29)).resting,true);assert.equal(st(at(2026,12,14,8,30)).resting,false);
+ assert.equal(C.restState({...cfg,restWeekend:false},at(2026,12,12,12,0)).resting,false,'utan helgvila arbetar lördag dagtid');
+ assert.equal(C.restState({...cfg,restOn:false},at(2026,12,10,23,0)).resting,false,'avstängd viloperiod');
+});
+test('1.0.64: viloperiodens inställningar valideras och äldre konfigurationer får standard',()=>{
+ const old={...C.defaults()};for(const k of ['restOn','restFrom','restTo','restWeekend'])delete old[k];
+ const c=C.config(old);assert.equal(c.restOn,true);assert.equal(c.restFrom,'20:00');assert.equal(c.restTo,'08:30');assert.equal(c.restWeekend,true);
+ for(const bad of [{restFrom:'8:30'},{restTo:'24:00'},{restOn:1},{restWeekend:'ja'}])assert.throws(()=>C.config({...C.defaults(),...bad}));
+});
+test('1.0.64: under viloperioden flyttas inget, efteråt fortsätter allt',async()=>{
+ const f=fixture({moveMode:'direct'});let resting=true;f.e.hooks.restState=()=>({resting,until:0});
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();await f.e.tick();
+ assert.equal(f.api.calls.length,0,'vilar');assert(f.logs.some(l=>/viloperiod: alla regler vilar/.test(JSON.stringify(l))));
+ resting=false;await f.e.tick();
+ assert.equal(f.api.calls.length,1,'flyttar efter vilan');assert(f.logs.some(l=>/viloperiod slut/.test(JSON.stringify(l))));
+});
+test('1.0.64: under viloperioden flyttas ändå mejlet vars läsfönster du själv stängde',async()=>{
+ const f=beforeFixture();f.messages.set(2,{...msg(2),read:false});f.e.hooks.restState=()=>({resting:true,until:0});
+ const closed=new Set();f.e.hooks.beforeMove=async(m,record)=>closed.has(record.key);
+ await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
+ const job2=[...f.e.pending.values()].find(j=>j.id===2),key=job2.record.key;job2.record.openedBefore=true;/* fönstret har visats */closed.add(key);f.e.readerClosed(key);
+ f.advance(2100);await f.e.tick();
+ assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[2]);assert.equal(f.e.pending.has(1),true,'resten vilar');
+});
+test('1.0.64: flik som inte svarat på 1 min hoppas över – övriga mejl flyttas, kända mejl i fliken skyddas',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;f.messages.set(2,msg(2));
+ const real=f.api.messageDisplay.getDisplayedMessages;f.api.tabs.query=async()=>[{id:6,type:'messageDisplay',windowId:1},{id:1,type:'mail',windowId:1}];
+ f.api.messageDisplay.getDisplayedMessages=id=>id===6?new Promise(()=>{}):real(id);delete f.api.messageDisplay.getDisplayedMessage;
+ f.e.noteDisplayed(6,[{id:1}]);
+ await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
+ await f.e.tick();assert.equal(f.api.calls.length,0,'första minuten väntar allt');
+ assert.equal(f.e.displayState().tabs[0].skipped,false);
+ f.advance(61000);await f.e.tick();f.advance(3000);await f.e.tick();f.advance(3000);await f.e.tick();
+ assert.deepEqual(f.api.calls.map(c=>c.ids[0]),[2],'mejl 2 flyttas trots att flik 6 inte svarar');
+ assert.equal(f.e.pending.has(1),true,'mejl 1 visas i flik 6 och flyttas inte');
+ assert.equal(f.e.displayState().tabs[0].skipped,true,'fliken visas som överhoppad');
+ assert(f.logs.some(l=>/flik 6 .*hoppas over, ovriga mejl flyttas \(1 kant mejl i fliken skyddas\)/.test(JSON.stringify(l))));
+ assert.equal(f.e.fault,'');
+});
+test('1.0.64: överhoppad flik som svarar igen räknas som vanligt',async()=>{
+ const f=fixture();f.e.hooks.displayTimeout=1;let hang=true;
+ const real=f.api.messageDisplay.getDisplayedMessages;f.api.tabs.query=async()=>[{id:6,type:'messageDisplay',windowId:1}];
+ f.api.messageDisplay.getDisplayedMessages=id=>hang?new Promise(()=>{}):real(id);delete f.api.messageDisplay.getDisplayedMessage;
+ await assert.rejects(f.e.readDisplayed());f.advance(61000);
+ assert.equal((await f.e.readDisplayed()).size,0);assert.equal(f.e.displayStuckTabs.get(6).skipped,true);
+ hang=false;f.advance(61000);await f.e.readDisplayed();
+ assert.equal(f.e.displayStuckTabs.has(6),false,'fliken svarar igen');
+});
+test('1.0.64: skipJob lägger mejlet sist i kön',async()=>{
+ const f=fixture();f.messages.set(2,msg(2));await f.e.enqueue(f.messages.get(1));await f.e.enqueue(f.messages.get(2));
+ const key=[...f.e.pending.values()][0].record.key;assert.equal(f.e.skipJob(key),true);
+ assert.deepEqual([...f.e.pending.keys()],[2,1]);assert.equal(f.e.skipJob('nej'),false);
 });

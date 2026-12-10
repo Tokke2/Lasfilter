@@ -668,6 +668,9 @@ const I18N={
   ruleWaitLabel:'Står en regel still – ta nästa regel efter',
   ruleWait1:'1 minut',ruleWait3:'3 minuter',ruleWait5:'5 minuter',ruleWait10:'10 minuter',ruleWait30:'30 minuter',
   toastRuleWait:'Nästa regel tas efter {n} min om en regel står still.',
+  restOnLabel:'Viloperiod – alla regler vilar',restFromLabel:'Vila från',restToLabel:'till',restWeekendLabel:'Vila hela helgen (till måndag)',
+  toastRestOn:'Viloperiod på.',toastRestOff:'Viloperiod av.',toastRestSaved:'Viloperioden är sparad.',
+  noticeResting:'Viloperiod: alla regler vilar till {time}.',stuckTabSkipped:'hoppas över',
   stuckTabTitle:'Flik som inte svarar:',
   stuckTabMail:'Mejlflik',stuckTabMessage:'Meddelandeflik',stuckTabOther:'Flik',
   stuckTabFolder:'mappen {folder}',stuckTabMain:'huvudfönstret',stuckTabOwn:'eget fönster',
@@ -1628,6 +1631,9 @@ const I18N={
   ruleWaitLabel:'If a rule is stuck – take the next rule after',
   ruleWait1:'1 minute',ruleWait3:'3 minutes',ruleWait5:'5 minutes',ruleWait10:'10 minutes',ruleWait30:'30 minutes',
   toastRuleWait:'The next rule is taken after {n} min if a rule is stuck.',
+  restOnLabel:'Rest period – all rules rest',restFromLabel:'Rest from',restToLabel:'to',restWeekendLabel:'Rest all weekend (until Monday)',
+  toastRestOn:'Rest period on.',toastRestOff:'Rest period off.',toastRestSaved:'Rest period saved.',
+  noticeResting:'Rest period: all rules rest until {time}.',stuckTabSkipped:'skipped',
   stuckTabTitle:'Tab not answering:',
   stuckTabMail:'Mail tab',stuckTabMessage:'Message tab',stuckTabOther:'Tab',
   stuckTabFolder:'folder {folder}',stuckTabMain:'main window',stuckTabOwn:'own window',
@@ -2079,7 +2085,7 @@ function applyTheme(prefs){
   if($('langSv'))$('langSv').classList.toggle('active',currentLang==='sv');
   if($('langEn'))$('langEn').classList.toggle('active',currentLang==='en');
  }
- if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);}
+ if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);if($('restOn')){$('restOn').checked=state.config.restOn!==false;$('restFrom').value=state.config.restFrom||'20:00';$('restTo').value=state.config.restTo||'08:30';$('restWeekend').checked=state.config.restWeekend!==false;$('restFrom').disabled=$('restTo').disabled=$('restWeekend').disabled=state.config.restOn===false;}}
  applyAppearance(prefs);
  /* Veckostatus: när den senaste automatiska veckokopian skrevs. */
  renderCache(state);
@@ -2604,7 +2610,7 @@ function renderStuckTabs(state){
   const row=el('div','display-tab');
   const kind=t.type==='mail'?T('stuckTabMail'):t.type==='messageDisplay'?T('stuckTabMessage'):T('stuckTabOther');
   const where=t.windowType==='normal'?T('stuckTabMain'):t.windowType==='messageDisplay'?T('stuckTabOwn'):'';
-  const parts=[kind+' '+t.id,t.folder?T('stuckTabFolder').replace('{folder}',t.folder):'',where,T('stuckTabSince').replace('{time}',hm(t.since)).replace('{n}',String(t.count||1))].filter(Boolean);
+  const parts=[kind+' '+t.id,t.folder?T('stuckTabFolder').replace('{folder}',t.folder):'',where,T('stuckTabSince').replace('{time}',hm(t.since)).replace('{n}',String(t.count||1)),t.skipped?T('stuckTabSkipped'):''].filter(Boolean);
   row.append(el('strong','',T('stuckTabTitle')+' '),el('span','',parts.join(' · ')));
   const go=el('button','button secondary',T('stuckTabGo'));go.type='button';go.dataset.tab=String(t.id);go.dataset.action='go';row.append(go);
   if(t.closable){const close=el('button','button secondary',T('stuckTabClose'));close.type='button';close.dataset.tab=String(t.id);close.dataset.action='close';row.append(close);}
@@ -2635,6 +2641,12 @@ function renderStatus(next){
   notice.hidden=false;notice.className='notice error';
   const clock=t=>new Date(t).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});
   notice.textContent=T('noticeStoppedPrefix')+Terr(state.fault)+(state.autoRestartAt?T('noticeAutoRestart').replace('{time}',clock(state.autoRestartAt)):state.healAt?T('noticeSelfHeal').replace('{time}',clock(state.healAt)):T('noticeStoppedSuffix'));
+  if(displayRetry)displayRetry.hidden=true;
+ }else if(state.rest?.resting){
+  /* Viloperiod (1.0.64): inget flyttas förrän vilan är slut. */
+  notice.hidden=false;notice.className='notice waiting';
+  const until=new Date(state.rest.until||Date.now());
+  notice.textContent=T('noticeResting').replace('{time}',until.toLocaleString(locale(),{weekday:'short',hour:'2-digit',minute:'2-digit'}));
   if(displayRetry)displayRetry.hidden=true;
  }else if(state.ruleRun?.parked?.length){
   /* En regel i taget: den väntande regeln, orsaken och sedan när visas så länge
@@ -4376,10 +4388,11 @@ handle('lang','change',async()=>switchLanguage($('lang').value));
 function optionsPayload(){
  return {revision:state.config.revision,moveMode:$('moveMode').value,hourly:$('hourly').checked,sweepMinutes:Number($('sweepMinutes').value),
   newInboxDirect:$('newInboxDirect').checked,openWindow:$('openWindow').checked,verbose:$('verbose').checked,fileLog:$('fileLog').checked,
-  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1)};
+  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1),
+  restOn:$('restOn')?$('restOn').checked:undefined,restFrom:$('restFrom')?.value||undefined,restTo:$('restTo')?.value||undefined,restWeekend:$('restWeekend')?$('restWeekend').checked:undefined};
 }
 handle('moveMode','change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));toast($('moveMode').value==='direct'?T('toastModeDirect'):T('toastModeRead'));});
-for(const id of ['openWindow','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
+for(const id of ['openWindow','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes','restOn','restFrom','restTo','restWeekend'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='restOn')toast($('restOn').checked?T('toastRestOn'):T('toastRestOff'));if(['restFrom','restTo','restWeekend'].includes(id))toast(T('toastRestSaved'));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
 handle('backupNow','click',async()=>{
  const r=await rpc('backupNow');
  const info=$('backupInfo');

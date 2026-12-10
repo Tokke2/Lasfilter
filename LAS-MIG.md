@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.64
+
+- **Inget låser kön:** en flik som inte svarar på 1 minut hoppas över, och övriga mejl flyttas. Mejl som vi vet att fliken visar flyttas inte.
+- **Läsfönster max 1 minut utan svar:** visar fönstret inget på 1 minut stängs det, mejlet tas igen senare och nästa mejl tas.
+- **Viloperiod:** vardagar 20:00–08:30 och hela helgen vilar alla regler. Ändra under Inställningar.
+
 ## Nyheter i 1.0.63
 
 - Läsfönstret: knappen heter nu ”Stäng och flytta” – mejlet flyttas direkt när du stänger.

@@ -17,7 +17,7 @@ class Engine {
      regler som fått vänta (med orsak och sedan när). */
   this.activeRule=null;this.ruleParks=new Map();this.ruleWaitReason=new Map();
   /* Flikar som inte svarar på visningsfrågan (1.0.60): typ, mapp, sedan när. */
-  this.displayStuckTabs=new Map();this.tabInfo=new Map();
+  this.displayStuckTabs=new Map();this.tabInfo=new Map();this.tabKnown=new Map();
   /* Smart mapp-cache: tomma mappar och oförändrade mappar utan träffar hoppas
      över på under 1 ms i stället för att skannas om varje svep. */
   this.folderCache=new Map();this.cacheStats={hits:0,misses:0,empty:0};
@@ -142,7 +142,8 @@ class Engine {
  displayOk(){
   if(this.displayFailures)this.log('debug',0,'visningskontrollen svarar igen efter '+this.displayFailures+' uppskjutning(ar)'+(this.displayWaits?.size?' - vantande regler ('+this.displayWaits.size+') fortsatter':''));
   this.displayFailures=0;this.displayRetryAt=0;this.displayWarned=false;this.displayWaitStart=0;this.displayWaits=new Map();this.displayOthersLogged=false;
-  this.displayStuckTabs.clear();
+  /* En flik som hoppas över (1.0.64) står kvar i listan tills den svarar. */
+  for(const [id,t] of [...this.displayStuckTabs])if(!t.skipped)this.displayStuckTabs.delete(id);
   /* Thunderbird svarar igen: tillbaka till regeln som fick vänta på svaret. */
   for(const [id,park] of [...(this.ruleParks||new Map())].reverse())if(park.reason==='display')this.unparkRule(id,'Thunderbird svarar igen');
   try{this.hooks.displayOk?.();}catch{}
@@ -150,7 +151,7 @@ class Engine {
  displayState(){
   const othersAt=this.displayWaitStart?this.displayWaitStart+this.displayParkMs():0;
   return {waiting:this.displayFailures>0&&this.pending.size>0,attempts:this.displayFailures,retryAt:this.displayRetryAt||0,othersAt,othersFree:this.displayOthersFree(),rules:[...(this.displayWaits||new Map()).keys()],
-   waitMinutes:Number(this.config.ruleWaitMinutes)||1,tabs:[...this.displayStuckTabs.values()].map(t=>({id:t.id,type:t.type,windowId:t.windowId,index:t.index,folder:t.folder,windowType:t.windowType,since:t.since,count:t.count,closable:this.tabClosable(t)}))};
+   waitMinutes:Number(this.config.ruleWaitMinutes)||1,tabs:[...this.displayStuckTabs.values()].map(t=>({id:t.id,type:t.type,windowId:t.windowId,index:t.index,folder:t.folder,windowType:t.windowType,since:t.since,count:t.count,skipped:t.skipped===true,closable:this.tabClosable(t)}))};
  }
  /* 1.0.56+: har visningskontrollen inte svarat på inställd tid (ruleWaitMinutes, standard 1 min sedan 1.0.60) får regler som inte
     själva väntar på svaret fortsätta. Regeln vars mejl väntar står kvar och tas
@@ -199,17 +200,23 @@ class Engine {
    if(allowEmpty&&(raw===null||raw===undefined))return [];
    return null;
   };
+  /* 1.0.64: en flik som hoppas över frågas bara en gång i minuten. Däremellan
+     räknas de mejl vi vet att den visar (senaste svaret eller Thunderbirds
+     visningshändelse) som visade – de flyttas aldrig. */
+  const skipped=this.displayStuckTabs.get(tab.id);
+  if(skipped?.skipped&&this.now()-(skipped.triedAt||0)<this.tabSkipMs())return this.knownInTab(tab.id);
+  const ok=messages=>{this.displayStuckTabs.delete(tab.id);this.tabKnown.set(tab.id,messages.filter(m=>Number.isSafeInteger(m?.id)).map(m=>({id:m.id,headerMessageId:m.headerMessageId,date:m.date,external:m.external===true})));return messages;};
   const limit=this.displayTimeoutMs(2000);
   try{
    const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessages(tab.id),limit);
    const messages=normalize(raw,false);
-   if(messages){this.displayStuckTabs.delete(tab.id);return messages;}
+   if(messages)return ok(messages);
   }catch{}
   if(typeof this.api.messageDisplay.getDisplayedMessage==='function'){
    try{
     const raw=await this.withTimeout(this.api.messageDisplay.getDisplayedMessage(tab.id),limit);
     const messages=normalize(raw,true);
-    if(messages){this.displayStuckTabs.delete(tab.id);return messages;}
+    if(messages)return ok(messages);
    }catch{}
   }
   /* Tredje vägen, bara i mejlflikar: de markerade mejlen. Det som visas i en
@@ -220,17 +227,37 @@ class Engine {
     const raw=await this.withTimeout(this.api.mailTabs.getSelectedMessages(tab.id),limit);
     if(Array.isArray(raw?.messages)&&!raw.id){
      if(!this.selectedFallbackLogged){this.selectedFallbackLogged=true;this.debug('visningskontroll: flik '+tab.id+' svarade via markerade mejl');}
-     this.displayStuckTabs.delete(tab.id);return raw.messages;
+     return ok(raw.messages);
     }
    }catch{}
   }
   /* Vilken flik är det? Typ, mapp och fönster sparas och visas i appen och i
      felrapporten, så att man kan gå till fliken eller stänga den. */
   const info=await this.describeTab(tab),prev=this.displayStuckTabs.get(tab.id);
-  const stuck={...info,since:prev?.since||this.now(),count:(prev?.count||0)+1};
+  const stuck={...info,since:prev?.since||this.now(),count:(prev?.count||0)+1,skipped:prev?.skipped===true,triedAt:this.now()};
   this.displayStuckTabs.set(tab.id,stuck);
+  /* 1.0.64: har fliken inte svarat på en minut hoppas den över i stället för att
+     stoppa alla flyttar. Mejl vi vet att den visar skyddas fortfarande. */
+  if(this.now()-stuck.since>=this.tabSkipMs()){
+   if(!stuck.skipped){
+    stuck.skipped=true;
+    const known=this.knownInTab(tab.id).length;
+    this.log('debug',0,'visningskontroll: flik '+tab.id+' ('+this.tabLabel(stuck)+') har inte svarat pa '+Math.round(this.tabSkipMs()/60000)+' min - hoppas over, ovriga mejl flyttas'+(known?' ('+known+' kant mejl i fliken skyddas)':''));
+   }else if(stuck.count%60===0)this.debug('visningskontroll: flik '+tab.id+' hoppas fortfarande over - forsok '+stuck.count);
+   return this.knownInTab(tab.id);
+  }
   this.debug('visningskontroll: flik '+tab.id+' ('+this.tabLabel(stuck)+') svarade inte'+(stuck.count>1?' - forsok '+stuck.count:''));
   throw new C.RuleError('display_error');
+ }
+ tabSkipMs(){return this.hooks.tabSkipMs??60000;}
+ knownInTab(id){return [...(this.tabKnown.get(id)||[])];}
+ /* Thunderbirds visningshändelse: vilket mejl en flik visar. Används bara om
+    fliken senare slutar svara. */
+ noteDisplayed(tabId,messages){
+  if(!Number.isSafeInteger(tabId))return;
+  const list=(Array.isArray(messages)?messages:[messages]).filter(m=>Number.isSafeInteger(m?.id));
+  this.tabKnown.set(tabId,list.map(m=>({id:m.id,headerMessageId:m.headerMessageId,date:m.date,external:m.external===true})));
+  if(this.tabKnown.size>100)this.tabKnown.delete(this.tabKnown.keys().next().value);
  }
  /* Beskriv en flik utan mejlinnehåll: typ, mappnamn (mejlflik) och fönstertyp.
     Varje fråga har egen kort tidsgräns; svaret sparas en minut. */
@@ -259,6 +286,7 @@ class Engine {
   if(!Array.isArray(tabs))throw new C.RuleError('display_error');
   const mailTabs=tabs.filter(tab=>['mail','messageDisplay'].includes(tab?.type));
   for(const id of [...this.displayStuckTabs.keys()])if(!mailTabs.some(t=>t.id===id))this.displayStuckTabs.delete(id);
+  for(const id of [...this.tabKnown.keys()])if(!mailTabs.some(t=>t.id===id))this.tabKnown.delete(id);
   await Promise.all(mailTabs.map(async tab=>{
    try{
     const messages=await this.readDisplayedTab(tab);
@@ -828,6 +856,15 @@ class Engine {
  }
  async tick(){
   if(this.busy||!this.enabled()||!this.pending.size)return;
+  /* Viloperiod (1.0.64): alla regler vilar. Bara ett mejl vars läsfönster du
+     själv just stängde får flyttas. */
+  const rest=this.restState();
+  if(rest.resting!==!!this.restLogged){
+   this.restLogged=rest.resting;
+   this.log('debug',0,rest.resting?'viloperiod: alla regler vilar till '+new Date(rest.until).toString().slice(0,21)+' - inget flyttas':'viloperiod slut - sorteringen fortsatter');
+   this.change();
+  }
+  if(rest.resting&&![...this.pending.values()].some(j=>j.userClosed))return;
   /* Ett mejl i taget: efter en flytt får Thunderbird en kort paus innan nästa
      kontroll får flytta. Kommer en kontroll för tidigt skjuts den upp. */
   const gap=this.moveGap(),since=this.now()-this.lastMoveAt;
@@ -860,7 +897,8 @@ class Engine {
    const note='tick pending='+this.pending.size+' direct='+(allDirect?'ja':'blandat')+' displayed='+(shown?shown.size:'okant');
    if(note!==this.lastTickNote||this.now()-(this.lastTickNoteAt||0)>=60000){this.lastTickNote=note;this.lastTickNoteAt=this.now();this.debug(note);}
    const batchState=jobs.length>1&&shown?{shown,shownAt:this.now(),pairs:new Map()}:null;
-   let active=this.pickRule(jobs);
+   if(rest.resting)jobs.splice(0,jobs.length,...jobs.filter(j=>j.userClosed));
+   let active=rest.resting?(jobs[0]?.record.ruleId||''):this.pickRule(jobs);
    for(const job of jobs){
     if(!this.enabled()||epoch!==this.epoch)break;
     if(!job.persisted||job.record.stage!=='pending')continue;
@@ -943,9 +981,20 @@ class Engine {
   if(this.ruleParks.has(ruleId))this.ruleParks.delete(ruleId);
   this.ruleWaitReason.delete(ruleId);
   this.activeRule={id:ruleId,since:this.now(),progressAt:this.now()};
-  this.closedFirst=job.id;
+  job.userClosed=true;
   this.change();return true;
  }
+ /* 1.0.64: läsfönstret visade inget på en minut – mejlet läggs sist i kön och
+    nästa mejl tas. */
+ skipJob(key){
+  const job=[...this.pending.values()].find(j=>j.record.key===key);
+  if(!job)return false;
+  this.pending.delete(job.id);this.pending.set(job.id,job);
+  job.hiddenSince=null;job.waitingWindow=false;
+  if(this.activeRule?.id===job.record.ruleId)this.activeRule.progressAt=this.now();
+  this.change();return true;
+ }
+ restState(){return this.hooks.restState?this.hooks.restState():C.restState(this.config,this.now());}
  ruleParkMs(){return this.hooks.ruleParkMs??this.displayParkMs();}
  ruleState(){
   return {active:this.activeRule?.id||'',activeSince:this.activeRule?.since||0,

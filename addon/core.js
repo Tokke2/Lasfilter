@@ -428,7 +428,22 @@ function conditionsPossible(conds,now){
   }else if(field==='date'){if(!datePossible(list,now))return false;}
   else if(!textSetPossible(list))return false;
  }
- return true;
+ return senderDomainPossible(byField.get('sender')||[],byField.get('domain')||[]);
+}
+/* 1.0.68: domänen är delen efter @ i avsändarens adress. "Från är exakt
+   wordpress@limoeurope.com" och "Domän är exakt fortnox.se" kan alltså aldrig
+   båda stämma – förut varnades det ändå för krock. Osäkra fall räknas som möjliga. */
+function senderDomainPossible(senders,domains){
+ const dom=domains.find(c=>c.op==='equals');if(!dom||!senders.length)return true;
+ const d=conditionNeedle(dom),tail='@'+d;
+ return senders.every(c=>{
+  const n=conditionNeedle(c);if(!n)return true;
+  const at=n.lastIndexOf('@'),after=at>=0?n.slice(at+1):'';
+  if(c.op==='equals')return at>=0?after===d:false;
+  if(c.op==='ends')return tail.endsWith(n)||n.endsWith(tail)||at<0&&d.endsWith(n);
+  if(c.op==='starts'||c.op==='contains')return at<0||d.startsWith(after);
+  return true;
+ });
 }
 /* Ett "vittne" per regel: match='all' kräver alla villkor, match='any' räcker ett. */
 function ruleWitnesses(rule){

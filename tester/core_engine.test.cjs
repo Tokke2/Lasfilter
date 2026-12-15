@@ -2135,3 +2135,16 @@ test('1.0.67: konflikt med olika fält berättar vilka villkor som krockar',()=>
  const any=mkRule('any',{target:'x',match:'any',conditions:[cmp('domain','equals','yahoo.com'),cmp('subject','contains','faktura')]});
  const [d]=C.conflicts([any,fx]);assert.deepEqual(d.example.a.map(x=>x.value),['faktura'],'bara villkoret som kan sammanfalla visas');
 });
+
+test('1.0.68: Från-adress och domän som inte hör ihop krockar inte (Wordpress mot Fortnox)',()=>{
+ const wp=mkRule('wp',{target:'wp',match:'any',conditions:[cmp('sender','equals','wordpress@limoeurope.com'),cmp('sender','equals','wordpress@limoeurope.se')]});
+ const fx=mkRule('fx',{target:'fx',conditions:[cmp('domain','equals','fortnox.se')]});
+ assert.equal(C.conflicts([wp,fx]).length,0,'en limoeurope-adress har aldrig domänen fortnox.se');
+ const lim=mkRule('lim',{target:'lim',conditions:[cmp('domain','equals','limoeurope.se')]});
+ assert.equal(C.conflicts([wp,lim]).length,1,'samma domän kan krocka');
+ const part=mkRule('part',{target:'p',conditions:[cmp('sender','contains','wordpress')]});
+ assert.equal(C.conflicts([part,fx]).length,1,'"innehåller wordpress" kan finnas i en fortnox-adress');
+ const endsWrong=mkRule('ew',{target:'e',conditions:[cmp('sender','ends','@limoeurope.se')]});
+ assert.equal(C.conflicts([endsWrong,fx]).length,0);
+ assert.equal(C.conflicts([endsWrong,lim]).length,1);
+});

@@ -2463,3 +2463,32 @@ test('1.0.70: Kopiera alla loggar ger felrapport, fellogg och hela tekniska logg
  assert.match(text.slice(c),/gammal rad/,'den tekniska delen har hela loggen, inte bara två timmar');
  assert.match(text.slice(b,c),/move_error/,'felloggen är med');
 });
+
+/* 1.0.71: daglig hälsorapport i loggen. */
+test('1.0.71: hälsorapporten summerar gårdagen en gång per dag och sparas',async()=>{
+ const {app,api}=await loadBackground();fakeEngineWithRules(app);app.engine.config.restOn=false;
+ const now=Date.now(),y=new Date(now);y.setDate(y.getDate()-1);y.setHours(12,0,0,0);const t=+y;
+ app.logs=[C.event('moved',3,t),C.event('moved',2,t+1000),C.event('skipped',1,t),C.event('error',0,t,'motor_stoppad code=x'),
+  C.event('debug',0,t,'kontrollsvep: alla mappar'),C.event('debug',0,t,'svep klart: skannade=5 koade=1'),C.event('debug',0,t+3600000,'svep klart: skannade=2 koade=0')];
+ const saved=[];const set=api.storage.local.set;api.storage.local.set=async o=>{saved.push(o);return set?set(o):undefined;};
+ assert.equal(app.maybeHealthReport(now),true);
+ const line=app.logs.at(-1).data.detail;
+ assert.match(line,/^halsorapport \d{4}-\d{2}-\d{2}: flyttade=5 hoppade=1 test=0 fel=1 svep=2 kontrollsvep=ja/);
+ assert.match(line,/OBS: 1 fel - se felloggen/);
+ assert.equal(app.maybeHealthReport(now+60000),false,'bara en rapport per dag');
+ await new Promise(r=>setTimeout(r,20));
+ assert(saved.some(o=>o.healthReportDay===app.logDayOf(now)&&/halsorapport/.test(o.lastHealthReport)),'dagen sparas så att en omstart inte skriver en till');
+ assert.match(await app.reportText(now),/Senaste halsorapport: halsorapport/,'felrapporten visar senaste hälsorapporten');
+});
+test('1.0.71: hälsorapporten säger till när inget svep kördes eller Thunderbird var stängt',async()=>{
+ const {app}=await loadBackground();fakeEngineWithRules(app);app.engine.config.restOn=false;
+ const y=new Date();y.setDate(y.getDate()-1);y.setHours(10,0,0,0);const day=app.logDayOf(+y);
+ assert.match(app.healthSummary(day,[]),/ingen aktivitet loggad - var Thunderbird stangt\?/);
+ assert.match(app.healthSummary(day,[C.event('moved',1,+y)]),/svep=0 .*OBS: inget svep kordes/);
+ assert.match(app.healthSummary(day,[C.event('debug',0,+y,'svep klart: skannade=1 koade=0'),C.event('debug',0,+y,'kontrollsvep: x')]),/allt ok$/);
+});
+test('1.0.71: ett svep skriver en svep klart-rad',async()=>{
+ const {app}=await loadBackground();fakeEngineWithRules(app);
+ await app.runAllRules(false);
+ assert(app.logs.some(x=>/^svep klart: skannade=0 koade=0/.test(x.data.detail||'')));
+});

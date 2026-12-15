@@ -103,7 +103,8 @@ App.reportText=async(now=Date.now())=>{
   'Flyttlage: '+e.config.moveMode+', vantetid fore nasta regel: '+(e.config.ruleWaitMinutes||1)+' min, svep var '+e.config.sweepMinutes+' min',
   'Viloperiod: '+(e.config.restOn===false?'av':(e.config.restFrom||'20:00')+'-'+(e.config.restTo||'08:30')+(e.config.restWeekend===false?'':' + helg'))+(e.restState?.().resting?' - vilar till '+hm(e.restState().until):''),
   'Senaste svep: '+hm(e.lastSweep),'Regler: '+(e.config.rules||[]).length+' ('+(e.config.rules||[]).filter(r=>r.enabled).length+' aktiva)',
-  'Regel med turen: '+(runs.active?name(runs.active):'ingen')];
+  'Regel med turen: '+(runs.active?name(runs.active):'ingen'),
+  'Senaste halsorapport: '+(App.lastHealthReport||'ingen an')];
  for(const p of runs.parked||[])lines.push('Vantande regel: '+name(p.id)+' - orsak '+p.reason+' - sedan '+hm(p.since));
  lines.push('Visningskontroll: '+(display.waiting?'vantar, forsok '+display.attempts+', nasta '+hm(display.retryAt):'svarar'));
  for(const t of display.tabs||[])lines.push('Flik som inte svarar: '+t.id+' ('+e.tabLabel(t)+') sedan '+hm(t.since)+', '+t.count+' forsok'+(t.skipped?' - hoppas over':''));
@@ -239,6 +240,33 @@ App.pruneLogArchives=async(today=App.logDayOf())=>{
   try{await B.downloads.removeFile(entry.id);}catch{}
   try{await B.downloads.erase({id:entry.id});}catch{}
  }
+};
+/* 1.0.71: daglig hälsorapport. Första pulsen varje ny dag skriver en rad om
+   gårdagen: flyttade, överhoppade, testflyttar, fel, svep och om kontrollsvepet
+   kördes. Raden bygger bara på loggen – ingen mejltext. */
+App.healthReportDay='';App.lastHealthReport='';
+App.healthSummary=(day,rows=App.logs)=>{
+ const list=App.logRowsForDay(rows,day),sum=name=>list.filter(x=>x.event===name).reduce((n,x)=>n+(x.data.count||0),0);
+ const detail=re=>list.filter(x=>x.event==='debug'&&re.test(x.data.detail||'')).length;
+ const errors=list.filter(x=>x.event==='error'||x.event==='queue_full').length;
+ const sweeps=detail(/^svep klart/),control=detail(/^kontrollsvep/)>0;
+ const c=App.engine?.config||{},[y,m,d]=day.split('-').map(Number),wd=new Date(y,m-1,d).getDay();
+ const restDay=c.restOn!==false&&c.restWeekend!==false&&(wd===0||wd===6);
+ if(!list.length)return 'halsorapport '+day+': ingen aktivitet loggad'+(restDay?' (vilodag)':' - var Thunderbird stangt?');
+ const notes=[];
+ if(errors)notes.push(errors+' fel - se felloggen');
+ if(!restDay&&c.hourly!==false&&!sweeps)notes.push('inget svep kordes');
+ if(!restDay&&!control&&sweeps)notes.push('kontrollsvep saknas');
+ return 'halsorapport '+day+': flyttade='+sum('moved')+' hoppade='+sum('skipped')+' test='+sum('simulated')+' fel='+errors+' svep='+sweeps+' kontrollsvep='+(control?'ja':'nej')+(restDay?' (vilodag)':'')+
+  ' - '+(notes.length?'OBS: '+notes.join(', '):'allt ok');
+};
+App.maybeHealthReport=(now=Date.now())=>{
+ const today=App.logDayOf(now);if(App.healthReportDay===today||!App.engine)return false;
+ const d=new Date(now);d.setDate(d.getDate()-1);
+ const line=App.healthSummary(App.logDayOf(+d));
+ App.healthReportDay=today;App.lastHealthReport=line;App.log('debug',0,line);
+ App.write(()=>B.storage.local.set({healthReportDay:today,lastHealthReport:line})).catch(()=>{});
+ return true;
 };
 App.maybeArchiveLogs=async(now=Date.now())=>{
  if(!App.engine?.config.fileLog)return false;
@@ -572,6 +600,8 @@ App.runAllRules=async(force=false)=>{
  App.kick();
  await Promise.race([e.tick().catch(()=>{}),new Promise(res=>setTimeout(res,350))]);
  App.lastAutoSweep=Date.now();
+ /* 1.0.71: en rad per svep, så att hälsorapporten kan räkna dem. */
+ App.log('debug',0,'svep klart: skannade='+(result?.scanned||0)+' koade='+(result?.queued||0)+(force===true?' tvingat':''));
  App.changed();
  return {...result,waited};
 };
@@ -747,6 +777,7 @@ App.pulseBody=()=>{
  const now=Date.now(),gap=App.lastTickAt?now-App.lastTickAt:0;
  App.lastTickAt=now;App.refreshReaderPause();
  App.sweepGuard(now);
+ try{App.maybeHealthReport(now);}catch{}
  /* Ett glapp på över två minuter betyder att datorn sovit eller att Thunderbird stått still.
     Har svepet hunnit bli försenat tar vi igen det direkt i stället för att vänta på timern. */
  if(gap>120000&&App.sweepOverdue(now))App.autoSweep().catch(()=>{});
@@ -1826,13 +1857,15 @@ App.open=async tab=>{
  const created=await B.tabs.create({url:B.runtime.getURL('ui.html')});App.uiTab=created.id;
 };
 App.ready=(async()=>{
- const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay','appVersion','updateSnapshots']);
+ const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay','appVersion','updateSnapshots','healthReportDay','lastHealthReport']);
  /* Uppdateringsskydd: före allt annat sparas en orörd kopia av det som låg
     lagrat när versionen byttes. Inget i lagringen skrivs över av en uppdatering. */
  const updateNote=await App.snapshotBeforeUpdate(data).catch(()=>'');
  /* Vilken vecka som senast fick en daterad kopia – avgör om nästa körning ska skriva en. */
  if(typeof data.backupWeek==='string'&&/^\d{4}-W\d{2}$/.test(data.backupWeek))App.lastBackupWeek=data.backupWeek;
  if(typeof data.cacheDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.cacheDay))App.lastCacheDay=data.cacheDay;
+ if(typeof data.healthReportDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.healthReportDay))App.healthReportDay=data.healthReportDay;
+ if(typeof data.lastHealthReport==='string')App.lastHealthReport=data.lastHealthReport.slice(0,500);
  if(typeof data.lastArchivedDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.lastArchivedDay))App.lastArchivedDay=data.lastArchivedDay;
  let cfg=C.defaults(),fault='';
  try{App.readerPauseUntil=C.readerPauseState(data.readerPauseUntil===undefined?0:data.readerPauseUntil,Date.now()).until;App.readerPauseWasActive=App.readerPauseState().paused;}catch{App.readerPauseUntil=-1;fault='invalid_storage';}

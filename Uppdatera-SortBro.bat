@@ -16,6 +16,8 @@ rem    Uppdatera-SortBro.bat          uppdaterar direkt, fragar inget
 rem    Uppdatera-SortBro.bat /tyst    inga fragor, for schemalaggning
 rem    Uppdatera-SortBro.bat /kolla   jamfor bara, andra ingenting
 rem
+rem  Sedan 1.0.71 maste filen ocksa vara signerad med SortBros nyckel
+rem  (RSA, publika delen finns inbyggd nedan). Annars installeras inget.
 rem  Skriptet jamfor versioner, laddar ner, kontrollsummar och byter ut
 rem  en fil i profilen. Det skriver aldrig i Thunderbirds databas - det
 rem  gor Thunderbird sjalv vid start.
@@ -91,11 +93,12 @@ if "%SILENT%"=="0" echo  Uppdaterar %INSTALLED% till %LATESTV% ...
 
 rem  ---------- 3. ladda ner och kontrollsumma innan nagot byts ut
 del "%NEW%" >nul 2>nul
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -UseBasicParsing -Uri '%LINK%' -OutFile '%NEW%' -ErrorAction Stop; $f=Get-Item '%NEW%'; if($f.Length -lt 20000){ Write-Output 'TRASIG'; exit 2 }; $h=(Get-FileHash '%NEW%' -Algorithm SHA256).Hash.ToLower(); if($h -ne '%HASHEX%'){ Write-Output 'HASH'; exit 3 }; Write-Output ('OK ' + [int]($f.Length/1024) + ' kB') }catch{ Write-Output 'FEL'; exit 1 }" > "%WORK%\download.txt" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -UseBasicParsing -Uri '%LINK%' -OutFile '%NEW%' -ErrorAction Stop; $f=Get-Item '%NEW%'; if($f.Length -lt 20000){ Write-Output 'TRASIG'; exit 2 }; $h=(Get-FileHash '%NEW%' -Algorithm SHA256).Hash.ToLower(); if($h -ne '%HASHEX%'){ Write-Output 'HASH'; exit 3 }; try{ $s=Join-Path '%WORK%' 'SortBro-Thunderbird.xpi.sig'; Invoke-WebRequest -UseBasicParsing -Uri ('%LINK%' + '.sig') -OutFile $s -ErrorAction Stop; $rsa=[Security.Cryptography.RSA]::Create(); $rsa.FromXmlString('<RSAKeyValue><Modulus>q9g10Nf1IHUD74/8Ad4EMQYj1rxYnNFkHjb5UGk7i4Utb28zcHdOzaOTmVR9MnaBUwqAJOmDC4K6RarF9r1yvn7Bp5d3NQAlxBB6bXdr13V6V72KDB7dtj3R3yF4wTBOu9miLuPEaDLjHcj850sI4ozVBFJWWFtMZehJwcGHJQAgqn6FU7v7BuQGMiHk5F60joYumnHevVMR/eKMfC8wDlWIR993Qtcu4lgC+G2F5bPKbL+k9gPhojFCQhQ9qBJ8Q3W4ltDo1A6gLVk2y7VE/qzHJk56+gpao6A1QeLIaSSIu2/rFaFsk1KoTjOgTbxrIdz6P5v6nQ76eclpuuEspBfWvoCoi3KJWObM/trai6MykD9xbPogQVnjeP3VXxNI/hMzvNf6QB016gBET+CFU3VJI+ktD8Bq4R9L/V27FGQIphGKtl7V73ukdj++vwvjEUo4/iiQXGxw+yYApM/zpBPpP6PzHHRBUcj4Fe8fZmGld43p5pRYev8wFyhHhvSZ</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'); $sig=[Convert]::FromBase64String((Get-Content $s -Raw).Trim()); $ok=$rsa.VerifyData([IO.File]::ReadAllBytes('%NEW%'),$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1) }catch{ $ok=$false }; if(-not $ok){ Write-Output 'SIGN'; exit 4 }; Write-Output ('OK ' + [int]($f.Length/1024) + ' kB') }catch{ Write-Output 'FEL'; exit 1 }" > "%WORK%\download.txt" 2>&1
 set "DL="
 if exist "%WORK%\download.txt" for /f "usebackq delims=" %%a in ("%WORK%\download.txt") do if not defined DL set "DL=%%a"
 set "DLHEAD="
 if defined DL set "DLHEAD=%DL:~0,2%"
+if "%DL%"=="SIGN" goto signfel
 if not "%DLHEAD%"=="OK" goto downloadfel
 if "%SILENT%"=="0" echo  Nedladdning:   %DL%
 
@@ -165,6 +168,15 @@ echo  Thunderbird kunde inte stangas. Det kan bero pa ett oppet
 echo  fonster som vantar pa svar, till exempel ett utkast.
 echo  Stang Thunderbird sjalv och kor filen igen.
 set "RESULT=fel"
+goto slut_fel
+
+:signfel
+echo.
+echo  STOPP: den nedladdade filen ar inte signerad av SortBro.
+echo  Den kan vara andrad av nagon annan och installeras INTE.
+echo  Ingenting har andrats i din installation.
+echo  Hor av dig till utvecklaren innan du uppdaterar.
+set "RESULT=osignerad"
 goto slut_fel
 
 :downloadfel

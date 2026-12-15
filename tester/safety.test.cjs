@@ -486,6 +486,7 @@ test('zippen innehåller allt som hör till releasen',()=>{
   'README.md',
   'SortBro-Thunderbird.xpi',
   'SortBro-Thunderbird.xpi.sha256',
+  'SortBro-Thunderbird.xpi.sig',
   'Schemalagg-SortBro-00.bat',
   'SortBro-Uppdatera-Tyst.vbs',
   'SortBro-logo-2048.png',

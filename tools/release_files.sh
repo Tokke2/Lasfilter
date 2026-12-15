@@ -6,7 +6,7 @@
 #
 # Löst på sidan ligger allt som någon kan behöva ladda ner för sig:
 #   SortBro-Thunderbird.xpi och updates.json  (Thunderbird hämtar dem direkt)
-#   kontrollsumman, Windows-skripten, handboken och hela zippen.
+#   kontrollsumman, signaturen (1.0.71), Windows-skripten, handboken och hela zippen.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,7 +14,7 @@ cd "$ROOT"
 
 VERSION=$(python3 -c "import json;print(json.load(open('addon/manifest.json'))['version'])")
 OUT=dist/release
-FILES="SortBro-Thunderbird.xpi SortBro-Thunderbird.xpi.sha256 updates.json Uppdatera-SortBro.bat SortBro-Uppdatera-Tyst.vbs Schemalagg-SortBro-00.bat LAS-MIG.md"
+FILES="SortBro-Thunderbird.xpi SortBro-Thunderbird.xpi.sha256 SortBro-Thunderbird.xpi.sig updates.json Uppdatera-SortBro.bat SortBro-Uppdatera-Tyst.vbs Schemalagg-SortBro-00.bat LAS-MIG.md"
 
 ZIP=$(tools/package_zip.sh | tail -1)
 rm -rf "$OUT"; mkdir -p "$OUT"
@@ -24,5 +24,5 @@ for f in $FILES; do
 done
 cp "$ZIP" "$OUT/"
 (cd "$OUT" && sha256sum -- * | LC_ALL=C sort -k2 > SHA256SUMS.txt && sha256sum -c --quiet SHA256SUMS.txt)
-[ "$(ls "$OUT" | wc -l)" -eq 9 ] || { echo "fel antal filer i $OUT" >&2; ls "$OUT" >&2; exit 1; }
+[ "$(ls "$OUT" | wc -l)" -eq 10 ] || { echo "fel antal filer i $OUT" >&2; ls "$OUT" >&2; exit 1; }
 echo "$OUT"

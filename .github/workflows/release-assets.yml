@@ -128,7 +128,7 @@ jobs:
           base="https://github.com/$GITHUB_REPOSITORY/releases"
           mkdir -p /tmp/check && cd /tmp/check
           for url in "$base/latest/download" "$base/download/$BRIDGE_TAG"; do
-            for f in SortBro-Thunderbird.xpi updates.json SHA256SUMS.txt; do
+            for f in SortBro-Thunderbird.xpi SortBro-Thunderbird.xpi.sig updates.json SHA256SUMS.txt; do
               # GitHubs nedladdningar kan släpa några sekunder efter uppladdningen.
               ok=0
               for i in 1 2 3 4 5 6 7 8 9 10; do

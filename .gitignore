@@ -6,3 +6,6 @@ dist/
 
 # Tillfälliga verktyg och visuella testresultat
 .cache/
+
+# Privat signeringsnyckel för releaser – får ALDRIG hamna i git
+.signing/

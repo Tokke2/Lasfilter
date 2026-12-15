@@ -51,6 +51,29 @@ check(bool(re.fullmatch(r'https://github\.com/Tokke2/Lasfilter/releases/latest/d
 check(sidecar and sidecar[0] == digest,
       'kontrollsumman bredvid filen stämmer med XPI-filen')
 
+# 1.0.71: signaturen måste stämma med den publika nyckeln som är inbyggd i
+# Uppdatera-SortBro.bat – annars vägrar skriptet installera.
+import base64, subprocess, tempfile
+pub = ROOT / 'tools' / 'signing' / 'sortbro-release.pub.pem'
+sigfile = ROOT / 'SortBro-Thunderbird.xpi.sig'
+sig_ok = False
+if sigfile.exists() and pub.exists():
+    with tempfile.NamedTemporaryFile(suffix='.sig') as t:
+        t.write(base64.b64decode(sigfile.read_text(encoding='ascii').strip())); t.flush()
+        sig_ok = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(pub), '-signature', t.name, str(xpi)],
+                                capture_output=True).returncode == 0
+check(sig_ok, 'signaturen stämmer med XPI-filen och SortBros publika nyckel')
+bat = (ROOT / 'Uppdatera-SortBro.bat').read_text(encoding='utf-8')
+mod = re.search(r'<Modulus>([A-Za-z0-9+/=]+)</Modulus>', bat)
+pem_mod = ''
+if pub.exists():
+    txt = subprocess.run(['openssl', 'pkey', '-pubin', '-in', str(pub), '-noout', '-text'], capture_output=True, text=True).stdout
+    m = re.search(r'Modulus:\s*([\s0-9a-f:]+)Exponent', txt)
+    if m:
+        b = bytes.fromhex(re.sub(r'[\s:]', '', m.group(1))).lstrip(b'\x00')
+        pem_mod = base64.b64encode(b).decode()
+check(bool(mod) and mod.group(1) == pem_mod, 'uppdateringsskriptets inbyggda nyckel är samma som den publika nyckeln')
+
 # ── Säkerhet ────────────────────────────────────────────────────────────
 # Tillägget får aldrig tyst få nya rättigheter, ladda kod utifrån eller
 # skeppa testfiler. Ändras listan med avsikt ska den ändras här också.

@@ -46,10 +46,10 @@ test('arbetsflödet låser verktyg till commit-SHA och städar aldrig bort tagga
  assert.match(wf,/grep -vx "\$BRIDGE_TAG"/);
  assert.match(wf,/tools\/release_files\.sh/);assert.match(wf,/tools\/release_notes\.py/);
 });
-test('releasen samlar alla nio filer med kontrollsummor',()=>{
+test('releasen samlar alla tio filer med kontrollsummor och signatur',()=>{
  const sh=fs.readFileSync(path.join(ROOT,'tools','release_files.sh'),'utf8');
- for(const f of ['SortBro-Thunderbird.xpi','SortBro-Thunderbird.xpi.sha256','updates.json','Uppdatera-SortBro.bat','SortBro-Uppdatera-Tyst.vbs','Schemalagg-SortBro-00.bat','LAS-MIG.md'])assert(sh.includes(f),f);
- assert.match(sh,/SHA256SUMS\.txt/);assert.match(sh,/-eq 9/);
+ for(const f of ['SortBro-Thunderbird.xpi','SortBro-Thunderbird.xpi.sha256','SortBro-Thunderbird.xpi.sig','updates.json','Uppdatera-SortBro.bat','SortBro-Uppdatera-Tyst.vbs','Schemalagg-SortBro-00.bat','LAS-MIG.md'])assert(sh.includes(f),f);
+ assert.match(sh,/SHA256SUMS\.txt/);assert.match(sh,/-eq 10/);
 });
 
 test('uppdatering rör aldrig appens sparade uppgifter',()=>{
@@ -77,4 +77,35 @@ test('ikonerna byggs från en källa och är skarpa',()=>{
   assert.doesNotMatch(t,/<filter|feDropShadow|feGaussianBlur|<image/,f+' ska vara skarp vektor');
  }
  assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'branding','SortBro-logo-horizontal-print.svg'),'utf8'),/<text/,'tryckfilen har konturerad text');
+});
+
+/* 1.0.71: signerade uppdateringar. Uppdateringsskriptet har den publika nyckeln
+   inbyggd (modulus/exponent som i .NET) och installerar inget som inte stämmer. */
+test('1.0.71: XPI:n är signerad och skriptets inbyggda nyckel verifierar signaturen',()=>{
+ const crypto=require('node:crypto');
+ const bat=fs.readFileSync(path.join(ROOT,'Uppdatera-SortBro.bat'),'utf8');
+ const m=bat.match(/<Modulus>([A-Za-z0-9+/=]+)<\/Modulus><Exponent>([A-Za-z0-9+/=]+)<\/Exponent>/);
+ assert(m,'nyckeln finns i skriptet');
+ const b64u=s=>Buffer.from(s,'base64').toString('base64url');
+ const key=crypto.createPublicKey({key:{kty:'RSA',n:b64u(m[1]),e:b64u(m[2])},format:'jwk'});
+ assert.equal(key.asymmetricKeyDetails.modulusLength,3072);
+ const pem=fs.readFileSync(path.join(ROOT,'tools','signing','sortbro-release.pub.pem'),'utf8');
+ assert.equal(key.export({type:'spki',format:'pem'}).trim(),pem.trim(),'samma nyckel som i tools/signing');
+ const xpi=fs.readFileSync(path.join(ROOT,'SortBro-Thunderbird.xpi'));
+ const sig=Buffer.from(fs.readFileSync(path.join(ROOT,'SortBro-Thunderbird.xpi.sig'),'ascii').trim(),'base64');
+ assert(crypto.verify('sha256',xpi,{key,padding:crypto.constants.RSA_PKCS1_PADDING},sig),'signaturen stämmer');
+ const bad=Buffer.from(xpi);bad[bad.length-1]^=1;
+ assert(!crypto.verify('sha256',bad,{key,padding:crypto.constants.RSA_PKCS1_PADDING},sig),'en ändrad fil underkänns');
+});
+test('1.0.71: skriptet byter aldrig fil när signaturen inte stämmer',()=>{
+ const bat=fs.readFileSync(path.join(ROOT,'Uppdatera-SortBro.bat'),'utf8');
+ assert.match(bat,/'%LINK%' \+ '\.sig'/,'signaturen hämtas bredvid XPI:n');
+ assert.match(bat,/HashAlgorithmName\]::SHA256,\[Security\.Cryptography\.RSASignaturePadding\]::Pkcs1/);
+ assert.match(bat,/catch\{ \$ok=\$false \}; if\(-not \$ok\)\{ Write-Output 'SIGN'; exit 4 \}/,'saknad eller felaktig signatur ger SIGN');
+ const sign=bat.indexOf('if "%DL%"=="SIGN" goto signfel'),swap=bat.indexOf('6. kopia forst, sedan byte');
+ assert(sign>0&&sign<swap,'signaturkontrollen kommer före bytet');
+ const label=bat.slice(bat.indexOf(':signfel'));assert.match(label.slice(0,400),/goto slut_fel/);
+ assert.doesNotMatch(label.slice(0,400),/Copy-Item|Move-Item/);
+ const ignore=fs.readFileSync(path.join(ROOT,'.gitignore'),'utf8');assert.match(ignore,/^\.signing\/$/m,'privata nyckeln är gitignorerad');
+ for(const f of fs.readdirSync(path.join(ROOT,'tools','signing')))assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'tools','signing',f),'utf8'),/PRIVATE KEY/,'ingen privat nyckel i repot');
 });

@@ -430,9 +430,20 @@ const tbRule=(name,uri,condition)=>[`name="${name}"`,'enabled="yes"','type="17"'
  check(conflictNotes.length===2,'båda reglerna får en varning ('+conflictNotes.length+')');
  check([...doc.querySelectorAll('.rule-conflict')].every(n=>!n.open&&/Överlapp/.test(n.querySelector('summary').textContent)),'korta varningsrader syns även när förklaringen är hopfälld');
  check(/Krock två/.test(conflictNotes[0])&&/Krock ett/.test(conflictNotes[1]),'varningen pekar på den andra regeln');
+ check(!/fortnox\.se och Domän/.test(conflictNotes[0]),'samma villkor nämns bara en gång');
  check(/Domän/i.test(conflictNotes[0]),'och namnger fältet som kan krocka: "'+conflictNotes[0].slice(0,110)+'"');
  check(/ligger först och vinner/.test(conflictNotes[0]),'den första regeln säger att den vinner');
  check(/Flytta upp den här/.test(conflictNotes[1]),'den andra säger hur man ändrar ordningen');
+ /* 1.0.67: olika fält (som Fortnox mot Wordpress) – förr stod det en tom parentes. */
+ w.LasDemo.setState({config:{...originalConfig,rules:[
+  {...conflictRules[0],id:'k3',name:'Wordpress',conditions:[{field:'subject',op:'contains',value:'wordpress'}]},
+  {...conflictRules[1],id:'k4',name:'Mejl från fortnox.se'}]}});
+ el('pause').click();
+ await until(()=>/Wordpress/.test([...doc.querySelectorAll('.rule-conflict')].map(n=>n.textContent).join(' ')),'krock med olika fält syns',false,6000);
+ const diffNotes=[...doc.querySelectorAll('.rule-conflict')].map(n=>n.textContent);
+ check(diffNotes.some(t=>/fortnox\.se/.test(t)&&/wordpress/.test(t)&&/matchar båda reglerna/.test(t)),'varningen säger vilka villkor som krockar: "'+(diffNotes[1]||'').slice(0,160)+'"');
+ check(diffNotes.every(t=>!/\(\)/.test(t)&&!/\{mine\}|\{theirs\}|\{name\}/.test(t)),'ingen tom parentes eller platshållare');
+ el('pause').click();await new Promise(r=>setTimeout(r,300));
  check(!/undefined|\{name\}|\{fields\}/.test(conflictNotes.join(' ')),'inga ofyllda platshållare');
  /* Tillbaka till demots egna regler så att resten av kontrollerna ser dem. */
  w.LasDemo.setState({config:originalConfig});

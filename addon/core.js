@@ -434,9 +434,12 @@ function conditionsPossible(conds,now){
 function ruleWitnesses(rule){
  return rule.match==='any'?rule.conditions.map(c=>[c]):[rule.conditions];
 }
-function rulesCanCollide(a,b,now){
- for(const A of ruleWitnesses(a))for(const B of ruleWitnesses(b))if(conditionsPossible([...A,...B],now))return true;
- return false;
+function rulesCanCollide(a,b,now){return !!collisionExample(a,b,now);}
+/* 1.0.67: vilka villkor som gör att ett mejl kan matcha båda reglerna – så att
+   varningen kan säga det i klartext i stället för en tom parentes. */
+function collisionExample(a,b,now){
+ for(const A of ruleWitnesses(a))for(const B of ruleWitnesses(b))if(conditionsPossible([...A,...B],now))return {a:A.map(c=>({...c})),b:B.map(c=>({...c}))};
+ return null;
 }
 /* Läser samma mappar? folder+account avgörs med en uppslagning av mappens konto. */
 function sourcesOverlap(a,b,accountOf){
@@ -461,8 +464,8 @@ function conflicts(rules,{accountOf,now=Date.now()}={}){
    const b=list[j];if(!b||b.enabled!==true)continue;
    if(a.target===b.target)continue; /* samma mål: ingen konflikt */
    if(!sourcesOverlap(a,b,accountOf))continue;
-   if(!rulesCanCollide(a,b,now))continue;
-   out.push({aId:a.id,bId:b.id,fields:sharedFields(a,b)});
+   const example=collisionExample(a,b,now);if(!example)continue;
+   out.push({aId:a.id,bId:b.id,fields:sharedFields(a,b),example});
   }
  }
  return out;

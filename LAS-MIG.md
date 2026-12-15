@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.67
+
+- **Tydligare krockvarning:** varningen säger nu vilka villkor som gör att ett mejl kan matcha båda reglerna, t.ex. "Domän är exakt fortnox.se och Ämne innehåller wordpress", i stället för en tom parentes.
+
 ## Nyheter i 1.0.66
 
 - **Kontrollsvep:** dagens första automatiska svep läser alla mappar för alla regler utan cache.

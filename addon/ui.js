@@ -561,6 +561,8 @@ const I18N={
   cacheBusy:'Vänta tills flytten är klar – då rensas cachen direkt.',
   cacheOff:'Automatisk rensning är avstängd. Knappen fungerar ändå.',
   conflictTitle:'Kan krocka med "{name}" – båda kan matcha samma mejl ({fields}).',
+  conflictExample:'Kan krocka med "{name}": ett mejl där {mine} och {theirs} matchar båda reglerna.',
+  conflictSame:'Kan krocka med "{name}": ett mejl där {mine} matchar båda reglerna.',
   conflictWinner:'Den här regeln ligger först och vinner.',
   conflictLoser:'Den regeln ligger först och vinner. Flytta upp den här om den ska gälla i stället.',
   whyBtn:'🔍 Varför ligger mejlet här?',
@@ -1524,6 +1526,8 @@ const I18N={
   cacheBusy:'Wait until the move finishes – the cache is then cleared at once.',
   cacheOff:'Automatic clearing is off. The button still works.',
   conflictTitle:'May collide with "{name}" – both can match the same email ({fields}).',
+  conflictExample:'May collide with "{name}": an email where {mine} and {theirs} matches both rules.',
+  conflictSame:'May collide with "{name}": an email where {mine} matches both rules.',
   conflictWinner:'This rule comes first and wins.',
   conflictLoser:'That rule comes first and wins. Move this one up to let it apply instead.',
   whyBtn:'🔍 Why is this email here?',
@@ -2825,8 +2829,8 @@ function paintRules(){
  const accountOf=id=>folders.find(f=>f.id===id)?.accountId||'';
  const conflictMap=new Map();
  for(const c of C.conflicts(state.config.rules,{accountOf})){
-  const add=(id,other,winner)=>{if(!conflictMap.has(id))conflictMap.set(id,[]);conflictMap.get(id).push({other,winner,fields:c.fields});};
-  add(c.aId,c.bId,true);add(c.bId,c.aId,false);
+  const add=(id,other,winner,mine,theirs)=>{if(!conflictMap.has(id))conflictMap.set(id,[]);conflictMap.get(id).push({other,winner,fields:c.fields,mine,theirs});};
+  add(c.aId,c.bId,true,c.example?.a,c.example?.b);add(c.bId,c.aId,false,c.example?.b,c.example?.a);
  }
  const shown=state.config.rules.filter(r=>C.ruleMatchesSearch(r,search,folders));
  if(!shown.length){list.append(el('p','empty',state.config.rules.length?T('emptyNoMatch'):T('emptyNoRules')));return;}
@@ -2945,7 +2949,13 @@ function paintRules(){
    for(const conflict of clash){
     const other=state.config.rules.find(r=>r.id===conflict.other);
     const fields=conflict.fields.map(fieldShortText).join(', ');
-    warning.append(el('p','',T('conflictTitle').replace('{name}',other?.name||conflict.other).replace('{fields}',fields)+' '+(conflict.winner?T('conflictWinner'):T('conflictLoser'))));
+    /* 1.0.67: säg vilka villkor som krockar, t.ex. "Domän är exakt fortnox.se och
+       Ämne innehåller wordpress" – inte en tom parentes. */
+    const cond=list=>(list||[]).map(c=>fieldShortText(c.field)+' '+(OPERATOR_LABELS[c.op]?T(OPERATOR_LABELS[c.op]):c.op)+' '+(c.value??'')).join(' + ');
+    const text=conflict.mine?.length&&conflict.theirs?.length
+     ?(cond(conflict.mine)===cond(conflict.theirs)?T('conflictSame').replace('{name}',other?.name||conflict.other).replace('{mine}',cond(conflict.mine)):T('conflictExample')).replace('{name}',other?.name||conflict.other).replace('{mine}',cond(conflict.mine)).replace('{theirs}',cond(conflict.theirs))
+     :T('conflictTitle').replace('{name}',other?.name||conflict.other).replace('{fields}',fields);
+    warning.append(el('p','',text+' '+(conflict.winner?T('conflictWinner'):T('conflictLoser'))));
    }
    row.append(warning);
   }

@@ -2125,3 +2125,13 @@ test('1.0.66: en cachepost gäller högst tre timmar',async()=>{
  f.advance(3*3600000);
  assert.equal((await f.e.catchUp('rule1')).cachedFolders,0,'efter tre timmar läses mappen om');
 });
+
+test('1.0.67: konflikt med olika fält berättar vilka villkor som krockar',()=>{
+ const wp=mkRule('wp',{target:'wp',conditions:[cmp('subject','contains','wordpress')]});
+ const fx=mkRule('fx',{target:'fx',conditions:[cmp('domain','equals','fortnox.se')]});
+ const [c]=C.conflicts([wp,fx]);
+ assert.deepEqual(c.fields,[],'inga gemensamma fält');
+ assert.equal(c.example.a[0].value,'wordpress');assert.equal(c.example.b[0].value,'fortnox.se');
+ const any=mkRule('any',{target:'x',match:'any',conditions:[cmp('domain','equals','yahoo.com'),cmp('subject','contains','faktura')]});
+ const [d]=C.conflicts([any,fx]);assert.deepEqual(d.example.a.map(x=>x.value),['faktura'],'bara villkoret som kan sammanfalla visas');
+});

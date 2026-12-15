@@ -1382,6 +1382,55 @@ App.readAfter=({targetFolderId='',sourceFolderId='',headerMessageId='',date=NaN}
   }finally{App.openingWindow=false;}
  })().finally(()=>{App.afterOpening--;App.kick();});
 };
+/* 1.0.74: ett öppet mejl som ska flyttas. Egna flikar och fönster markeras och
+   stängs; i en mejlflik släpps markeringen (fliken kan inte stängas). Svarar
+   någon flik inte, eller syns mejlet inte i någon flik, görs ingenting och
+   mejlet väntar som förut. Ingen gissning. */
+App.releaseShown=async message=>{
+ try{
+  const tabs=await App.windowCall(B.tabs.query({}),3000);
+  if(!Array.isArray(tabs)||!Number.isSafeInteger(message?.id))return null;
+  const hits=[];
+  for(const tab of tabs.filter(t=>['mail','messageDisplay'].includes(t?.type))){
+   const raw=await App.windowCall(B.messageDisplay.getDisplayedMessages(tab.id),3000);
+   const shown=Array.isArray(raw)?raw:Array.isArray(raw?.messages)?raw.messages:null;
+   if(!shown)return null;
+   if(shown.some(x=>x?.id===message.id))hits.push(tab);
+  }
+  if(!hits.length)return null;
+  if(hits.some(t=>t.type==='mail')&&typeof B.mailTabs?.setSelectedMessages!=='function')return null;
+  let location='tab';const what=[];
+  for(const tab of hits){
+   if(tab.type==='mail'){
+    await App.windowCall(B.mailTabs.setSelectedMessages(tab.id,[]),3000);
+    what.push('forhandsvisning');continue;
+   }
+   let win=null;try{win=await App.windowCall(B.windows.get(tab.windowId),2000);}catch{}
+   const own=win?.type==='messageDisplay';if(own)location='window';
+   try{await App.windowCall(B.tabs.update(tab.id,{active:true}),3000);}catch{}
+   await App.windowCall(B.tabs.remove(tab.id),5000);
+   what.push(own?'eget fonster':'meddelandeflik');
+  }
+  return {ok:true,location,what:what.join('+')};
+ }catch{return null;}
+};
+/* 1.0.74: öppna mejlet igen i målmappen efter flytten – i ett eget fönster om
+   det låg i ett sådant, annars i en ny flik. */
+App.reopenShown=async({location='tab',targetFolderId='',sourceFolderId='',headerMessageId='',date=NaN}={})=>{
+ if(!targetFolderId||!headerMessageId||!Number.isFinite(date))return null;
+ let message=null;
+ for(const delay of [0,300,700,1500,3000]){
+  if(delay)await new Promise(r=>setTimeout(r,delay));
+  const [target,source]=await Promise.all([App.folderMessage(targetFolderId,headerMessageId),sourceFolderId&&sourceFolderId!==targetFolderId?App.folderMessage(sourceFolderId,headerMessageId):{status:'none'}]);
+  if(target.status==='one'&&source.status==='none'&&+new Date(target.message.date)===date){message=target.message;break;}
+ }
+ if(!message){App.log('error',0,'efter flytt: mejlet hittades inte i malmappen och kunde inte oppnas igen (flytten ar klar)');return null;}
+ try{
+  await App.windowCall(B.messageDisplay.open(location==='window'?{messageId:message.id,location:'window'}:{messageId:message.id,location:'tab',active:true}),8000);
+  App.log('debug',0,'efter flytt: mejlet oppnades igen i malmappen ('+(location==='window'?'eget fonster':'ny flik')+')');
+  return message.id;
+ }catch{App.log('error',0,'efter flytt: mejlet kunde inte oppnas igen (flytten ar klar)');return null;}
+};
 App.openUnread=async(id,ruleId,targetFolderId='',headerMessageId='',sourceFolderId='',date=NaN,fromSweep=false)=>{
  const rule=App.engine?.config.rules.find(r=>r.id===ruleId),action=rule?.unreadAction||'default';
  if(!rule||!targetFolderId||!sourceFolderId||sourceFolderId===targetFolderId||!headerMessageId||!Number.isFinite(date))return null;
@@ -1691,6 +1740,9 @@ App.handle=async msg=>{
    if(!['read','direct'].includes(msg.moveMode)||typeof msg.hourly!=='boolean'||!Number.isInteger(msg.sweepMinutes)||msg.sweepMinutes<15||msg.sweepMinutes>1440||msg.sweepMinutes%15||typeof msg.newInboxDirect!=='boolean'||typeof msg.openWindow!=='boolean'||typeof msg.verbose!=='boolean'||typeof msg.fileLog!=='boolean'||typeof msg.autoBackup!=='boolean'||typeof msg.autoClear!=='boolean')throw new C.RuleError('bad_schema');
    /* Väntetiden innan nästa regel tas (1.0.60). Saknas den behålls den gamla. */
    const ruleWaitMinutes=msg.ruleWaitMinutes===undefined?(e.config.ruleWaitMinutes||1):msg.ruleWaitMinutes;
+   /* Öppet mejl stängs och öppnas igen (1.0.74). Saknas fältet behålls det gamla. */
+   const reopenShown=msg.reopenShown===undefined?e.config.reopenShown!==false:msg.reopenShown;
+   if(typeof reopenShown!=='boolean')throw new C.RuleError('bad_schema');
    if(!C.RULE_WAIT_MINUTES.includes(ruleWaitMinutes))throw new C.RuleError('bad_schema');
    /* Viloperiod (1.0.64). Saknade fält behåller det gamla värdet. */
    const rest={};for(const k of Object.keys(C.REST_DEFAULT))rest[k]=msg[k]===undefined?(e.config[k]??C.REST_DEFAULT[k]):msg[k];
@@ -1698,7 +1750,7 @@ App.handle=async msg=>{
    const modeChanged=msg.moveMode!==e.config.moveMode;
    const verboseChanged=msg.verbose!==e.config.verbose;
    const backupChanged=msg.autoBackup!==e.config.autoBackup;
-   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,ruleWaitMinutes,...rest,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
+   await App.save({...e.config,moveMode:msg.moveMode,hourly:msg.hourly,sweepMinutes:msg.sweepMinutes,newInboxDirect:msg.newInboxDirect,openWindow:msg.openWindow,verbose:msg.verbose,fileLog:msg.fileLog,autoBackup:msg.autoBackup,autoClear:msg.autoClear,reopenShown,ruleWaitMinutes,...rest,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+(modeChanged?1:0)},{discard:modeChanged});
    App.scheduleSweep();
    if(backupChanged&&msg.autoBackup)App.scheduleAutoBackup();
    if(msg.verbose&&verboseChanged)App.log('debug',0,'detaljlogg aktiverad: svep, trafik och avvisningar visas utan mejlinnehall');
@@ -1906,7 +1958,7 @@ App.ready=(async()=>{
  if(['auto',...SEASONS].includes(p.season))App.prefs.season=p.season;
  App.applySeasonIcon();
  App.engine=new LasEngine(B,cfg,{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);},displayOk:()=>App.resolveErrorKind('display_error'),
-  notify:App.openUnread,beforeMove:App.beforeMove,readAfter:App.readAfter,afterBusy:App.readAfterBusy,windowOpen:App.windowOpen,ruleDone:App.recordSweep});
+  notify:App.openUnread,beforeMove:App.beforeMove,readAfter:App.readAfter,afterBusy:App.readAfterBusy,windowOpen:App.windowOpen,releaseShown:App.releaseShown,reopenShown:App.reopenShown,ruleDone:App.recordSweep});
  try{App.engine.restoreHealth?.(data.health);}catch{fault='invalid_storage';}
  App.engine.trialRestore?.(data.trial);
  App.learned=App.cleanLearned(data.learned);

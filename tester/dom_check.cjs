@@ -832,6 +832,13 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
  check(/avstängd/.test(el('cacheStatus').textContent),'i klartext: "'+el('cacheStatus').textContent+'"');
  el('autoClear').checked=true;fire(el('autoClear'),'change');
  await until(()=>w.LasDemo.setState({}).config.autoClear===true,'och på igen',false,6000);
+ /* 1.0.74: öppet mejl stängs, flyttas och öppnas igen – på som standard. */
+ check(el('reopenShown')!==null&&el('reopenShown').checked===true,'reglaget för öppet mejl finns och är på som standard');
+ check(/stäng fliken, flytta och öppna mejlet igen/.test(el('reopenShown').parentElement.textContent),'reglaget förklarar vad som händer');
+ el('reopenShown').checked=false;fire(el('reopenShown'),'change');
+ await until(()=>w.LasDemo.setState({}).config.reopenShown===false,'reglaget för öppet mejl sparas av',false,6000);
+ el('reopenShown').checked=true;fire(el('reopenShown'),'change');
+ await until(()=>w.LasDemo.setState({}).config.reopenShown===true,'och på igen',false,6000);
 
  check(el('installWarn')!==null,'det finns en varningsrad för installationen');
  check(el('installWarn').hidden===true,'den är tyst när installationen är permanent');

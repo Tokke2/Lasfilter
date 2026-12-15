@@ -2512,3 +2512,47 @@ test('1.0.73: hälsorapporten räknar svep från äldre versioner utan svep klar
  const rows=[C.event('debug',0,+y,'svep regel a (A): mappar=1'),C.event('debug',0,+y,'svep regel b (B): mappar=1'),C.event('debug',0,+y+3600000,'svep regel a (A): mappar=1'),C.event('debug',0,+y,'kontrollsvep: x')];
  assert.match(app.healthSummary(day,rows),/svep=2 kontrollsvep=ja - allt ok/);
 });
+/* ── 1.0.74: öppet mejl stängs, flyttas och öppnas igen ─────────────────── */
+test('1.0.74: meddelandeflik markeras och stängs, förhandsvisning släpper markeringen',async()=>{
+ const {app,api}=await loadBackground();
+ const calls=[];
+ api.tabs.query=async()=>[{id:4,type:'mail',windowId:1},{id:8,type:'messageDisplay',windowId:1},{id:9,type:'messageDisplay',windowId:2},{id:10,type:'content',windowId:1}];
+ api.messageDisplay.getDisplayedMessages=async id=>id===10?[]:(id===4||id===8)?[{id:5}]:[{id:6}];
+ api.windows.get=async id=>({id,type:id===2?'messageDisplay':'normal'});
+ api.tabs.update=async(id,p)=>{calls.push('update '+id+' '+JSON.stringify(p));};
+ api.tabs.remove=async id=>{calls.push('remove '+id);};
+ api.mailTabs.setSelectedMessages=async(id,list)=>{calls.push('select '+id+' '+JSON.stringify(list));};
+ const r=await app.releaseShown({id:5});
+ assert.equal(r.ok,true);assert.equal(r.location,'tab');
+ assert.deepEqual(calls,['select 4 []','update 8 {"active":true}','remove 8'],'rätt flikar, flik 9 (annat mejl) rörs inte');
+ calls.length=0;const w=await app.releaseShown({id:6});
+ assert.equal(w.location,'window');assert.deepEqual(calls,['update 9 {"active":true}','remove 9']);
+});
+test('1.0.74: svarar en flik inte görs ingenting',async()=>{
+ const {app,api}=await loadBackground();const calls=[];
+ api.tabs.query=async()=>[{id:8,type:'messageDisplay',windowId:1},{id:12,type:'messageDisplay',windowId:1}];
+ api.messageDisplay.getDisplayedMessages=async id=>{if(id===12)throw Error('hänger');return [{id:5}];};
+ api.tabs.remove=async id=>{calls.push(id);};
+ assert.equal(await app.releaseShown({id:5}),null);assert.deepEqual(calls,[]);
+ api.messageDisplay.getDisplayedMessages=async()=>[];
+ assert.equal(await app.releaseShown({id:5}),null,'mejlet syns inte - ingen gissning');assert.deepEqual(calls,[]);
+});
+test('1.0.74: mejlet öppnas igen i målmappen i ny flik eller eget fönster',async()=>{
+ const {app,api}=await loadBackground();const opened=[];const date=Date.UTC(2026,11,1);
+ api.messages.query=async q=>q.folderId==='fin'?{messages:[{id:77,folder:{id:'fin'},headerMessageId:'h@x',date:new Date(date)}]}:{messages:[]};
+ api.messageDisplay.open=async p=>{opened.push(JSON.stringify(p));return {id:1};};
+ assert.equal(await app.reopenShown({location:'tab',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'h@x',date}),77);
+ assert.equal(await app.reopenShown({location:'window',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'h@x',date}),77);
+ assert.deepEqual(opened,['{"messageId":77,"location":"tab","active":true}','{"messageId":77,"location":"window"}']);
+ assert(app.logs.some(l=>/oppnades igen i malmappen \(ny flik\)/.test(l.data?.detail||'')));
+});
+test('1.0.74: inställningen sparas och saknat värde behåller det gamla',async()=>{
+ const stored={config:{...C.defaults(),rules:[]}};
+ const api=stubApi();api.storage.local.get=async()=>structuredClone(stored);api.storage.local.set=async data=>Object.assign(stored,structuredClone(data));
+ const {app}=await loadBackground(api);
+ const base=()=>({revision:app.engine.config.revision,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true});
+ assert.equal(app.engine.config.reopenShown,true);
+ await app.handle({type:'setOptions',...base(),reopenShown:false});assert.equal(stored.config.reopenShown,false);
+ await app.handle({type:'setOptions',...base()});assert.equal(app.engine.config.reopenShown,false,'saknat värde behåller det gamla');
+ await assert.rejects(app.handle({type:'setOptions',...base(),reopenShown:'ja'}));
+});

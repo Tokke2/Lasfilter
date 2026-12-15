@@ -345,7 +345,7 @@ function restState(cfg,nowMs){
  for(let i=0;i<8&&resting(new Date(end.getTime()));i++)end=at(new Date(end.getTime()+26*3600000),to);
  return {resting:true,until:end.getTime()};
 }
-function defaults(){return {schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,ruleWaitMinutes:1,...REST_DEFAULT,rules:[]};}
+function defaults(){return {schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,reopenShown:true,ruleWaitMinutes:1,...REST_DEFAULT,rules:[]};}
 function config(raw){
  if(!raw||raw.schema!==1)fail('bad_schema');
  if(!Number.isSafeInteger(raw.revision)||raw.revision<0||!Number.isSafeInteger(raw.rulesVersion)||raw.rulesVersion<0)fail('bad_schema');
@@ -357,6 +357,8 @@ function config(raw){
  /* Cache-rensningen är på som standard, som de andra automatiska rutinerna.
     Konfigurationer från tidigare versioner saknar fältet och får true. */
  const autoClear=raw.autoClear===undefined?true:raw.autoClear;if(typeof autoClear!=='boolean')fail('bad_schema');
+ /* Öppet mejl stängs, flyttas och öppnas igen (1.0.74). Standard på. */
+ const reopenShown=raw.reopenShown===undefined?true:raw.reopenShown;if(typeof reopenShown!=='boolean')fail('bad_schema');
  // Legacy brake settings are ignored, including those in saved backups.
  const sweepMinutes=raw.sweepMinutes===undefined?60:raw.sweepMinutes;if(!Number.isInteger(sweepMinutes)||sweepMinutes<15||sweepMinutes>1440||sweepMinutes%15)fail('bad_schema');
  const newInboxDirect=raw.newInboxDirect===undefined?true:raw.newInboxDirect;if(typeof newInboxDirect!=='boolean')fail('bad_schema');
@@ -366,7 +368,7 @@ function config(raw){
  /* Viloperiod (1.0.64). Äldre konfigurationer saknar fälten och får standard. */
  const rest={};for(const k of Object.keys(REST_DEFAULT))rest[k]=raw[k]===undefined?REST_DEFAULT[k]:raw[k];
  if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||restMinutes(rest.restFrom)===null||restMinutes(rest.restTo)===null)fail('bad_schema');
- return {schema:1,revision:raw.revision,rulesVersion:raw.rulesVersion,paused:raw.paused,dryRun:raw.dryRun,moveMode:raw.moveMode,hourly:raw.hourly,sweepMinutes,newInboxDirect,openWindow:raw.openWindow,verbose:raw.verbose,fileLog,autoBackup,autoClear,ruleWaitMinutes,...rest,rules:validateRules(raw.rules)};
+ return {schema:1,revision:raw.revision,rulesVersion:raw.rulesVersion,paused:raw.paused,dryRun:raw.dryRun,moveMode:raw.moveMode,hourly:raw.hourly,sweepMinutes,newInboxDirect,openWindow:raw.openWindow,verbose:raw.verbose,fileLog,autoBackup,autoClear,reopenShown,ruleWaitMinutes,...rest,rules:validateRules(raw.rules)};
 }
 
 /* ── Konfliktvarning: kan två regler matcha samma mejl? ────────────────────

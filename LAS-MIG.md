@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.74
+
+- **Öppet mejl väntar inte längre.** Visas ett mejl som ska flyttas i en egen flik eller ett eget fönster markeras fliken och stängs. Visas det i förhandsvisningen släpps markeringen. Mejlet flyttas och öppnas sedan igen i målmappen: i en ny flik, eller i ett eget fönster om det låg i ett sådant.
+- SortBros läsfönster och olästa mejl rörs aldrig. Svarar någon flik inte väntar mejlet som förut.
+- Du kan stänga av det under Inställningar: "Öppet mejl: stäng fliken, flytta och öppna mejlet igen i målmappen". Det är på från början.
+
 ## Nyheter i 1.0.73
 
 - **Kopiera dagens loggar** tar nu med alla kvarvarande ej åtgärdade fel, oavsett dag, och fortfarande alla dagens rader ur tekniska loggen.

@@ -571,6 +571,12 @@ class Engine {
    try{Promise.resolve(this.hooks.readAfter?.({ruleId:op.record.ruleId,targetFolderId:after?.folder?.id||op.record.target||'',sourceFolderId:op.record.source||'',headerMessageId:op.record.headerMessageId||'',date:op.record.date})).catch(()=>this.log('error',0,'lasfonster_efter_flytt_misslyckades'));}
    catch{this.log('error',0,'lasfonster_efter_flytt_misslyckades');}
   }
+  /* 1.0.74: mejlet var öppet när det flyttades – öppna det igen i målmappen.
+     Regler med "flytta först, visa sedan" visar det redan i läsfönstret. */
+  if(op.reopen&&rule?.readAfterMove!==true&&!this.config.dryRun){
+   try{Promise.resolve(this.hooks.reopenShown?.({location:op.reopen.location,messageId:Number.isSafeInteger(after?.id)?after.id:null,targetFolderId:after?.folder?.id||op.record.target||'',sourceFolderId:op.record.source||'',headerMessageId:op.record.headerMessageId||'',date:op.record.date})).catch(()=>this.log('error',0,'oppna_igen_efter_flytt_misslyckades'));}
+   catch{this.log('error',0,'oppna_igen_efter_flytt_misslyckades');}
+  }
   op.resolve(true);await this.persist({phase:'journal_confirmation',called:true});this.change();return true;
  }
  async verifyMoved(job,op){
@@ -931,14 +937,19 @@ class Engine {
     const rule=this.config.rules.find(r=>r.id===job.record.ruleId);
     const direct=allDirect||job.record.notify===true||['both','unread'].includes(this.ruleMode(rule));
     if(!direct&&!shown){this.noteRuleWait(ruleId,'display');continue;}
-    if(!direct&&shown.has(job.id)){job.hiddenSince=null;this.noteRuleWait(ruleId,'shown');continue;}
-    if(!direct&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
-    if(!direct&&this.now()-job.hiddenSince<2000)continue;
+    /* 1.0.74: ett öppet mejl får gå vidare till process(), som släpper fliken
+       först när mejlet bevisligen ska flyttas. */
+    const canRelease=!direct&&this.config.reopenShown!==false&&!!this.hooks.releaseShown&&!this.beforeRule(rule,job.record);
+    const showing=!direct&&!job.reopen&&shown.has(job.id);
+    if(showing&&!canRelease){job.hiddenSince=null;this.noteRuleWait(ruleId,'shown');continue;}
+    if(!direct&&!showing&&!job.reopen&&job.hiddenSince===null){job.hiddenSince=this.now();continue;}
+    if(!direct&&!showing&&!job.reopen&&this.now()-job.hiddenSince<2000)continue;
     const callsBefore=this.moveCalls;
     /* Svarade mejlet inte i tid är Thunderbird upptaget: avsluta kontrollen. */
     const outcome=await this.process(job,epoch,batchState);
     if(outcome==='display_wait'||outcome==='display_deferred')this.noteRuleWait(ruleId,'display');
     else if(outcome==='read_deferred'||job.retryAt&&this.now()<job.retryAt)this.noteRuleWait(ruleId,'slow');
+    else if(outcome==='shown')this.noteRuleWait(ruleId,'shown');
     else if(job.waitingWindow)this.noteRuleWait(ruleId,'window');
     if(outcome==='read_deferred'||outcome==='display_deferred')break;
     /* Släpptes jobbet utan flytt (t.ex. spärrad väg) kan regeln ha slut på mejl:
@@ -1104,14 +1115,23 @@ class Engine {
     if(this.now()-job.hiddenSince<2000){job.waitingWindow=true;return;}
    }
    const direct=!before&&(this.config.moveMode==='direct'||job.record.notify===true||rf==='both'||rf==='unread');
-   if(!direct&&(before?await this.displayed(true):await this.currentDisplayed(batchState)).has(job.id)){this.debug('jobb '+job.id+' vantar: visas fortfarande i nagon flik');job.hiddenSince=null;return;}
+   if(!direct&&!job.reopen&&(before?await this.displayed(true):await this.currentDisplayed(batchState)).has(job.id)){
+    /* 1.0.74: ett öppet mejl väntar inte längre. Fliken markeras och stängs
+       (förhandsvisningen släpper markeringen), mejlet flyttas och öppnas igen
+       i målmappen. Går fliken inte att släppa säkert väntar mejlet som förut. */
+    const released=!before&&this.config.reopenShown!==false&&this.hooks.releaseShown?await this.hooks.releaseShown(m,job.record).catch(()=>null):null;
+    if(!released?.ok){this.debug('jobb '+job.id+' vantar: visas fortfarande i nagon flik');job.hiddenSince=null;return 'shown';}
+    job.reopen={location:released.location==='window'?'window':'tab'};
+    this.log('debug',0,'jobb '+job.id+' var oppet ('+(released.what||'flik')+') - stangt for flytt, oppnas igen efter flytten');
+    if(!this.enabled()||epoch!==this.epoch)return;
+   }
    if(!this.enabled()||epoch!==this.epoch)return;
    if(this.config.dryRun){
     this.pending.delete(job.id);this.records.delete(job.record.key);this.done.add(job.record.key);this.trimDone();
     await this.persist();this.stats.simulated++;this.log('simulated',1);return;
    }
    phase='message_recheck';const latest=await this.withTimeout(this.api.messages.get(job.id),5000);
-   const visible=direct?new Set():before?await this.displayed(true):await this.currentDisplayed(batchState);
+   const visible=direct||job.reopen?new Set():before?await this.displayed(true):await this.currentDisplayed(batchState);
    phase='target_resolve';const expectedLatest=await this.resolveTarget(rule,latest,{create:false});
    if(!this.enabled()||epoch!==this.epoch||(rf==='unread'&&latest.read===true&&!job.record.openedBefore)||(latest.read!==true&&!allowUnread)||latest.folder?.id!==job.record.source||
       !this.jobIdentity(latest,job.record)||(!direct&&visible.has(job.id))||!C.match(rule,latest,false,true)||expectedLatest!==job.record.target){
@@ -1125,7 +1145,7 @@ class Engine {
    /* Aldrig två flyttar samtidigt. Pågår redan en väntar det här mejlet kvar. */
    if(this.inflight.size){job.record.stage='pending';job.hiddenSince=null;await this.persist();return;}
    let resolve;const ack=new Promise(r=>resolve=r);
-   op={record:job.record,resolve,confirmed:false};this.inflight.set(job.id,op);this.moveCalls++;
+   op={record:job.record,resolve,confirmed:false,reopen:job.reopen||null};this.inflight.set(job.id,op);this.moveCalls++;
    this.done.add(job.record.key);this.trimDone();called=true;
    phase='move_call';await this.withTimeout(this.api.messages.move([job.id],job.record.target,{isUserAction:true}),20000);
    phase='move_receipt';

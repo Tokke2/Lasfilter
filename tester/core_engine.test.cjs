@@ -2173,3 +2173,46 @@ test('1.0.73: svepet räknar och loggar mejl som stoppas av en spärr',async()=>
   assert(lines.some(t=>/sparrade=1 avvisade=0/.test(t)),'svepraden visar spärren: '+lines.find(t=>/^svep regel/.test(t)));
   assert(lines.some(t=>/1 mejl och \d+ mappar vantar pa en sparr \(folder:third\)/.test(t)),'och vilken spärr det gäller');}
 });
+/* 1.0.74: ett öppet mejl stängs, flyttas och öppnas igen i målmappen. */
+test('1.0.74: öppet mejl släpps, flyttas och öppnas igen',async()=>{
+ const f=fixture();f.shown.add(1);const released=[],reopened=[];
+ f.e.hooks.releaseShown=async m=>{released.push(m.id);f.shown.delete(m.id);return {ok:true,location:'tab',what:'meddelandeflik'};};
+ f.e.hooks.reopenShown=a=>{reopened.push(a);};
+ await f.ready();await drain(f.e);
+ assert.deepEqual(released,[1]);assert.equal(f.api.calls.length,1,'flyttas trots att det visades');
+ assert.equal(reopened.length,1);assert.equal(reopened[0].location,'tab');assert.equal(reopened[0].targetFolderId,f.api.calls[0].target);
+ assert.equal(reopened[0].headerMessageId,f.messages.get(1001).headerMessageId);
+ assert(f.debugs.some(t=>/oppnas igen efter flytten/.test(t))||f.logs.some(l=>/oppnas igen efter flytten/.test(l.data?.detail||'')));
+});
+test('1.0.74: fliken går inte att släppa - mejlet väntar som förut',async()=>{
+ const f=fixture();f.shown.add(1);let reopened=0;
+ f.e.hooks.releaseShown=async()=>null;f.e.hooks.reopenShown=()=>{reopened++;};
+ await f.ready();await drain(f.e);
+ assert.equal(f.api.calls.length,0);assert.equal(reopened,0);assert.equal(f.e.pending.size,1);
+});
+test('1.0.74: avslagen inställning rör aldrig fliken',async()=>{
+ const f=fixture();f.e.config.reopenShown=false;f.shown.add(1);let asked=0;
+ f.e.hooks.releaseShown=async()=>{asked++;return {ok:true,location:'tab'};};
+ await f.ready();await drain(f.e);
+ assert.equal(asked,0);assert.equal(f.api.calls.length,0);assert.equal(f.e.pending.size,1);
+});
+test('1.0.74: ett mejl som inte visas öppnas inte igen',async()=>{
+ const f=fixture();let reopened=0,asked=0;
+ f.e.hooks.releaseShown=async()=>{asked++;return {ok:true};};f.e.hooks.reopenShown=()=>{reopened++;};
+ await f.ready();await drain(f.e);
+ assert.equal(f.api.calls.length,1);assert.equal(asked,0);assert.equal(reopened,0);
+});
+test('1.0.74: inställningen är på som standard och äldre konfigurationer får den',()=>{
+ assert.equal(C.defaults().reopenShown,true);const old=C.defaults();delete old.reopenShown;
+ assert.equal(C.config(old).reopenShown,true);assert.equal(C.config({...C.defaults(),reopenShown:false}).reopenShown,false);
+ assert.throws(()=>C.config({...C.defaults(),reopenShown:'ja'}));
+});
+test('1.0.74: SortBros eget läsfönster och olästa mejl släpps aldrig',async()=>{
+ const f=fixture();f.shown.add(1);let asked=0;
+ f.e.hooks.releaseShown=async()=>{asked++;return {ok:true,location:'tab'};};f.e.hooks.windowOpen=async()=>true;
+ await f.ready();await drain(f.e);assert.equal(asked,0,'läsfönstret skyddas');assert.equal(f.api.calls.length,0);
+ const g=fixture();g.shown.add(1);let asked2=0;
+ g.e.hooks.releaseShown=async()=>{asked2++;return {ok:true,location:'tab'};};
+ await g.e.enqueue(g.messages.get(1));g.messages.get(1).read=false;await g.e.tick();g.advance();await g.e.tick();await drain(g.e);
+ assert.equal(asked2,0,'oläst mejl i läsläget stängs aldrig');assert.equal(g.api.calls.length,0);
+});

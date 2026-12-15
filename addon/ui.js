@@ -784,6 +784,9 @@ const I18N={
   toastModeRead:'Nya mejl flyttas när de är lästa och lämnade.',
   toastOpenWindowOn:'Olästa flyttade mejl öppnas i eget fönster som standard.',
   toastOpenWindowOff:'Olästa flyttade mejl stannar i målmappen utan popup-fönster.',
+  reopenShownLabel:'Öppet mejl: stäng fliken, flytta och öppna mejlet igen i målmappen',
+  toastReopenShownOn:'Ett öppet mejl stängs, flyttas och öppnas igen i målmappen.',
+  toastReopenShownOff:'Ett öppet mejl väntar tills du stängt det.',
   toastVerboseOn:'Detaljlogg på: händelser syns under Aktivitet och i exporten.',
   toastVerboseOff:'Detaljlogg av.',
   toastFileLogOn:'Loggning på: dagens tre filer i Hämtade filer/Lasfilter/logs/ uppdateras automatiskt.',
@@ -1754,6 +1757,9 @@ const I18N={
   toastModeRead:'New emails move after they are read and closed.',
   toastOpenWindowOn:'Moved unread emails open in a separate window by default.',
   toastOpenWindowOff:'Moved unread emails stay in target folder without a popup window.',
+  reopenShownLabel:'Open email: close the tab, move it and open it again in the target folder',
+  toastReopenShownOn:'An open email is closed, moved and opened again in the target folder.',
+  toastReopenShownOff:'An open email waits until you have closed it.',
   toastVerboseOn:'Detailed logging enabled: diagnostics appear in Activity Log and exports.',
   toastVerboseOff:'Detailed logging disabled.',
   toastFileLogOn:'Logging enabled: today\'s three files in Downloads/Lasfilter/logs/ update automatically.',
@@ -2099,7 +2105,7 @@ function applyTheme(prefs){
   if($('langSv'))$('langSv').classList.toggle('active',currentLang==='sv');
   if($('langEn'))$('langEn').classList.toggle('active',currentLang==='en');
  }
- if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);if($('restOn')){$('restOn').checked=state.config.restOn!==false;$('restFrom').value=state.config.restFrom||'20:00';$('restTo').value=state.config.restTo||'08:30';$('restWeekend').checked=state.config.restWeekend!==false;$('restFrom').disabled=$('restTo').disabled=$('restWeekend').disabled=state.config.restOn===false;}}
+ if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;if($('reopenShown'))$('reopenShown').checked=state.config.reopenShown!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);if($('restOn')){$('restOn').checked=state.config.restOn!==false;$('restFrom').value=state.config.restFrom||'20:00';$('restTo').value=state.config.restTo||'08:30';$('restWeekend').checked=state.config.restWeekend!==false;$('restFrom').disabled=$('restTo').disabled=$('restWeekend').disabled=state.config.restOn===false;}}
  applyAppearance(prefs);
  /* Veckostatus: när den senaste automatiska veckokopian skrevs. */
  renderCache(state);
@@ -4427,11 +4433,11 @@ handle('lang','change',async()=>switchLanguage($('lang').value));
 function optionsPayload(){
  return {revision:state.config.revision,moveMode:$('moveMode').value,hourly:$('hourly').checked,sweepMinutes:Number($('sweepMinutes').value),
   newInboxDirect:$('newInboxDirect').checked,openWindow:$('openWindow').checked,verbose:$('verbose').checked,fileLog:$('fileLog').checked,
-  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1),
+  autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,reopenShown:$('reopenShown')?$('reopenShown').checked:undefined,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1),
   restOn:$('restOn')?$('restOn').checked:undefined,restFrom:$('restFrom')?.value||undefined,restTo:$('restTo')?.value||undefined,restWeekend:$('restWeekend')?$('restWeekend').checked:undefined};
 }
 handle('moveMode','change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));toast($('moveMode').value==='direct'?T('toastModeDirect'):T('toastModeRead'));});
-for(const id of ['openWindow','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes','restOn','restFrom','restTo','restWeekend'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='restOn')toast($('restOn').checked?T('toastRestOn'):T('toastRestOff'));if(['restFrom','restTo','restWeekend'].includes(id))toast(T('toastRestSaved'));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
+for(const id of ['openWindow','reopenShown','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes','restOn','restFrom','restTo','restWeekend'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='restOn')toast($('restOn').checked?T('toastRestOn'):T('toastRestOff'));if(['restFrom','restTo','restWeekend'].includes(id))toast(T('toastRestSaved'));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='reopenShown')toast($('reopenShown').checked?T('toastReopenShownOn'):T('toastReopenShownOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
 handle('backupNow','click',async()=>{
  const r=await rpc('backupNow');
  const info=$('backupInfo');

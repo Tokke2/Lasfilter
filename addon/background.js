@@ -136,9 +136,11 @@ App.allLogsText=async(now=Date.now())=>{
  const report=await App.reportText(now),cut=report.indexOf('== Ej atgardade fel ==');
  const state=(cut>0?report.slice(0,cut):report).trimEnd()+'\r\n';
  const errors=C.cleanErrorLogs(App.errorLogs,now),rows=App.logRowsForDay(App.logs,today);
+ /* 1.0.75: en aktiv spärr är ett ej åtgärdat fel även om felraden redan rensats. */
+ const holds=App.engine?.faultHolds?.size||0,holdNote=holds?'\r\nAktiva sparrar: '+holds+' - ej atgardade, se Sparr-raderna i del 1. SortBro provar dem igen automatiskt.':'';
  return ['SORTBRO – DAGENS LOGGAR '+today,'Skapad: '+new Date(now).toISOString(),'Urval: teknisk logg med alla rader fran i dag ('+today+') och alla kvarvarande ej atgardade fel, oavsett dag.',
   'Delar: 1 laget just nu, 2 kvarvarande fel ('+errors.length+' rader), 3 dagens tekniska logg ('+rows.length+' rader)','',
-  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 KVARVARANDE EJ ATGARDADE FEL (alla dagar)',bar,App.errorLogText(errors),bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
+  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 KVARVARANDE EJ ATGARDADE FEL (alla dagar)',bar,App.errorLogText(errors)+holdNote,bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
 };
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
@@ -271,6 +273,7 @@ App.healthSummary=(day,rows=App.logs)=>{
  if(errors)notes.push(errors+' fel - se felloggen');
  if(!restDay&&c.hourly!==false&&!sweeps)notes.push('inget svep kordes');
  if(!restDay&&!control&&sweeps)notes.push('kontrollsvep saknas');
+ const holds=App.engine?.faultHolds?.size||0;if(holds)notes.push(holds+' sparr(ar) kvar - se Aktivitet');
  return 'halsorapport '+day+': flyttade='+sum('moved')+' hoppade='+sum('skipped')+' test='+sum('simulated')+' fel='+errors+' svep='+sweeps+' kontrollsvep='+(control?'ja':'nej')+(restDay?' (vilodag)':'')+
   ' - '+(notes.length?'OBS: '+notes.join(', '):'allt ok');
 };
@@ -802,6 +805,8 @@ App.pulseBody=()=>{
     räcker, och då är klockan ändå billig att läsa. */
  if(!App.cacheTickAt||now-App.cacheTickAt>60000){
   App.cacheTickAt=now;App.maybeClearCache();App.maybeWeeklyBackup();App.pruneReaders(now);
+  /* 1.0.75: spärrade mappar provas igen och hävs när de svarar. */
+  App.engine?.healHolds?.().catch(()=>{});
   /* En gammal inkorgsbild är bara cache. Efter två TTL:er släpps den, så en
      stor Inkorgen inte ligger kvar i minnet när ingen frågar efter den. */
   if(App.scanCache?.data&&now-App.scanCache.at>App.scanTtl*2)App.invalidateScan();

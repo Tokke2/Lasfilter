@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.75
+
+- **Spärrade mappar läks av sig själva.** En spärrad mapp provas igen efter 2, 10, 30 och 60 minuter och sedan var 3:e timme. Den kontrolleras på samma sätt som före en flytt. Svarar den hävs spärren och mejlen flyttas dit igen. Svarar den inte ligger spärren kvar.
+- **En stor mapp som är långsam spärras inte längre.** Hinner en mapp inte svara under ett svep hoppas den över och provas igen vid nästa svep. Förut spärrades den i flera dagar, och då kunde inga mejl heller flyttas till den (till exempel Fortnox-mapparna).
+- Aktiva spärrar syns nu också under "kvarvarande fel" i Kopiera dagens loggar och i hälsorapporten.
+
 ## Nyheter i 1.0.74
 
 - **Öppet mejl väntar inte längre.** Visas ett mejl som ska flyttas i en egen flik eller ett eget fönster markeras fliken och stängs. Visas det i förhandsvisningen släpps markeringen. Mejlet flyttas och öppnas sedan igen i målmappen: i en ny flik, eller i ett eget fönster om det låg i ett sådant.

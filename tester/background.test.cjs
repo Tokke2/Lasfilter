@@ -2556,3 +2556,20 @@ test('1.0.74: inställningen sparas och saknat värde behåller det gamla',async
  await app.handle({type:'setOptions',...base()});assert.equal(app.engine.config.reopenShown,false,'saknat värde behåller det gamla');
  await assert.rejects(app.handle({type:'setOptions',...base(),reopenShown:'ja'}));
 });
+/* ── 1.0.75: spärrar syns som ej åtgärdade och provas igen ───────────────── */
+test('1.0.75: aktiva spärrar syns i del 2 och i hälsorapporten',async()=>{
+ const {app,api}=await loadBackground();stuckEngine(app);api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});app.engine.config.restOn=false;
+ app.engine.faultHolds=new Map([['folder:f1',{scope:'folder',accountId:'a',folderId:'f1',code:'move_error',phase:'folder_query',reason:'timeout',at:Date.UTC(2026,11,7,9),ruleId:'r1'}]]);
+ app.errorLogs=[];
+ const text=await app.handle({type:'exportAllLogs'}),b=text.indexOf('2/3 KVARVARANDE'),c=text.indexOf('3/3 DAGENS');
+ assert.match(text.slice(b,c),/Aktiva sparrar: 1 - ej atgardade/);
+ const y=new Date();y.setDate(y.getDate()-1);y.setHours(10,0,0,0);
+ assert.match(app.healthSummary(app.logDayOf(+y),[C.event('debug',0,+y,'svep klart: skannade=1 koade=0'),C.event('debug',0,+y,'kontrollsvep: x')]),/OBS: 1 sparr\(ar\) kvar - se Aktivitet/);
+ app.engine.faultHolds=new Map();
+ assert.doesNotMatch(await app.handle({type:'exportAllLogs'}),/Aktiva sparrar/);
+});
+test('1.0.75: pulsen provar spärrarna en gång i minuten',async()=>{
+ const {app}=await loadBackground();let calls=0;app.engine.healHolds=async()=>{calls++;return 0;};
+ app.cacheTickAt=0;app.pulseBody();app.pulseBody();
+ assert.equal(calls,1);
+});

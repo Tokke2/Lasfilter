@@ -119,6 +119,51 @@ class Engine {
   this.faultHolds.set(key,issue);this.logIssue(issue);await this.saveHealth();this.change();return true;
  }
 
+ /* 1.0.75: självläkning av spärrar. En spärr på en mapp eller ett konto sattes
+    före flyttanropet (called=false), så inget mejl är på väg. Mappen provas
+    igen med samma kontroller som före en flytt: finns, går att använda, går
+    att lägga till och ta bort i, och svarar på en sökning. Svarar den hävs
+    spärren; annars provas den igen efter 2, 10, 30, 60 min och sedan var 3:e
+    timme. Ingen gissning: bara ett lyckat svar häver. */
+ holdRetryMs(n){const list=this.hooks.holdRetryMs||[2,10,30,60].map(m=>m*60000);return list[n-1]??180*60000;}
+ async healHolds(){
+  if(this.fault||this.healingHolds||this.sweeping||!this.faultHolds.size)return 0;
+  this.healingHolds=true;let healed=0;
+  try{
+   this.holdProbes=this.holdProbes||new Map();
+   const now=this.now(),due=[...this.faultHolds].filter(([k,h])=>h.called===false&&now>=(this.holdProbes.get(k)?.at||0)).slice(0,5);
+   for(const [key,h] of due){
+    if(this.fault||!this.faultHolds.has(key))break;
+    const where=h.scope+' '+(h.scope==='account'?h.accountId:h.folderId);
+    if(await this.probeHold(h).catch(()=>false)){
+     if(!this.faultHolds.has(key))continue;
+     this.faultHolds.delete(key);this.holdProbes.delete(key);healed++;
+     if(h.folderId)this.invalidateFolders([h.folderId]);
+     this.log('debug',0,'sparr havd automatiskt: '+where+' svarar igen (var '+h.phase+'/'+h.reason+')');
+    }else{
+     const p=this.holdProbes.get(key)||{n:0};p.n++;p.at=now+this.holdRetryMs(p.n);this.holdProbes.set(key,p);
+     this.debug('sparr kvar: '+where+' svarar inte annu - nytt forsok om '+Math.round(this.holdRetryMs(p.n)/60000)+' min');
+    }
+   }
+   if(healed){await this.saveHealth();this.change();this.hooks.kick?.();}
+  }finally{this.healingHolds=false;}
+  return healed;
+ }
+ async probeHold(h){
+  if(h.scope==='account'){
+   if(typeof this.api.accounts?.get!=='function')return false;
+   const a=await this.withTimeout(this.api.accounts.get(h.accountId,false),5000);return a?.id===h.accountId;
+  }
+  if(!h.folderId)return false;
+  const folder=await this.withTimeout(this.api.folders.get(h.folderId,false),5000);
+  if(!C.usableFolder(folder))return false;
+  const caps=await this.withTimeout(this.api.folders.getFolderCapabilities(h.folderId),5000);
+  if(caps?.canAddMessages!==true||caps?.canDeleteMessages!==true)return false;
+  let page;
+  try{page=await this.withTimeout(this.api.messages.query({folderId:h.folderId}),this.hooks.queryTimeout??20000);return Array.isArray(page?.messages);}
+  finally{if(page?.id)await this.withTimeout(this.api.messages.abortList(page.id),2000,()=>{}).catch(()=>{});}
+ }
+
  enabled(){return !this.config.paused&&!this.fault&&!this.hold;}
  recordList(){return this.untrustedWork!==undefined?structuredClone(this.untrustedWork):[...this.records.values()].map(r=>({...r}));}
  blocked(){const active=new Set([...this.pending.values()].map(j=>j.record.key));return [...this.records.values()].filter(r=>r.stage==='attempted'&&!active.has(r.key)).length;}
@@ -816,8 +861,15 @@ class Engine {
     }catch(error){
      // Only a failed folder query is safe to isolate here. Storage, target
      // resolution and unknown errors must propagate to the global stop.
-     if(error.phase!=='folder_query'||!await this.isolate(error,{ruleId:rule.id,source:folder.id,target:rule.target}))throw error;
-     skippedFolders++;
+     /* 1.0.75: en stor mapp som inte hann svara är inte trasig. Den hoppas
+        över i det här svepet och provas igen nästa gång – ingen spärr, för en
+        spärr stoppade även flyttar TILL mappen i flera dagar. */
+     if(error.phase==='folder_query'&&H.reason(error)==='timeout'){
+      skippedFolders++;this.debug('svep regel '+rule.id+': mappen '+folder.id+' svarade inte i tid - hoppas over i detta svep, provas igen nasta svep (ingen sparr)');
+     }else{
+      if(error.phase!=='folder_query'||!await this.isolate(error,{ruleId:rule.id,source:folder.id,target:rule.target}))throw error;
+      skippedFolders++;
+     }
     }finally{
      if(page?.id)await this.withTimeout(this.api.messages.abortList(page.id),2000,()=>{}).catch(()=>{});
      // Queue overflow must be revisited even if message counts stay unchanged

@@ -2216,3 +2216,42 @@ test('1.0.74: SortBros eget läsfönster och olästa mejl släpps aldrig',async(
  await g.e.enqueue(g.messages.get(1));g.messages.get(1).read=false;await g.e.tick();g.advance();await g.e.tick();await drain(g.e);
  assert.equal(asked2,0,'oläst mejl i läsläget stängs aldrig');assert.equal(g.api.calls.length,0);
 });
+/* 1.0.75: en mapp som inte hann svara spärras inte, och gamla spärrar läks. */
+test('1.0.75: tidsgräns i mappsökningen hoppar över mappen utan spärr och provas nästa svep',async()=>{
+ const f=fixture(),query=f.api.messages.query;let attempts=0;f.e.hooks.queryTimeout=5;
+ f.api.messages.query=async q=>{if(q.folderId==='sub1'){attempts++;return new Promise(()=>{});}return query(q);};
+ const r=await f.e.sweepAll({force:true});await f.e.sweepAll({force:true});
+ assert.equal(attempts,2,'provas igen nästa svep');assert.equal(f.e.faultHolds.size,0,'ingen spärr');assert.equal(f.e.fault,'');
+ assert(f.debugs.some(t=>/sub1 svarade inte i tid - hoppas over/.test(t)));
+});
+const hold=(folderId,extra={})=>({id:'incident-1-1',at:1,scope:'folder',phase:'folder_query',reason:'timeout',called:false,accountId:'a',folderId,source:folderId,target:'archive',ruleId:'r1',code:'move_error',...extra});
+test('1.0.75: en spärrad mapp som svarar igen hävs automatiskt',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold('sub1'),{...hold(''),id:'incident-1-2',scope:'account',phase:'accounts_validate',accountId:'b',folderId:''}]});
+ f.api.accounts.get=async id=>id==='b'?{id:'b'}:null;
+ let saved=0;f.e.hooks.persistHealth=async()=>{saved++;};let kicked=0;f.e.hooks.kick=()=>{kicked++;};
+ assert.equal(await f.e.healHolds(),2);assert.equal(f.e.faultHolds.size,0);assert.equal(saved,1,'sparas');assert.equal(kicked,1,'kön fortsätter');
+ assert(f.logs.some(l=>/sparr havd automatiskt: folder sub1 svarar igen \(var folder_query\/timeout\)/.test(l.data?.detail||'')));
+});
+test('1.0.75: en spärrad mapp som fortfarande inte svarar ligger kvar och provas med växande paus',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold('sub1')]});
+ const query=f.api.messages.query;let probes=0;f.api.messages.query=async q=>{if(q.folderId==='sub1'){probes++;throw Error('fortfarande trasig');}return query(q);};
+ assert.equal(await f.e.healHolds(),0);assert.equal(f.e.faultHolds.size,1);assert.equal(probes,1);
+ await f.e.healHolds();assert.equal(probes,1,'ingen tät slinga');
+ f.advance(2*60000);await f.e.healHolds();assert.equal(probes,2,'nytt försök efter 2 min');
+ f.advance(2*60000);await f.e.healHolds();assert.equal(probes,2,'nästa paus är 10 min');
+ f.advance(8*60000);await f.e.healHolds();assert.equal(probes,3);
+ f.e.fault='storage_error';f.advance(3600000);await f.e.healHolds();assert.equal(probes,3,'ingen läkning under ett globalt fel');
+});
+test('1.0.75: oanvändbar eller skrivskyddad mapp hävs aldrig',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold('sub1')]});
+ f.api.folders.getFolderCapabilities=async()=>({canAddMessages:true,canDeleteMessages:false});
+ assert.equal(await f.e.healHolds(),0);assert.equal(f.e.faultHolds.size,1);
+ const g=fixture();g.e.restoreHealth({global:null,holds:[hold('sub1')]});g.api.folders.get=async()=>{throw Error('borta');};
+ assert.equal(await g.e.healHolds(),0);assert.equal(g.e.faultHolds.size,1);
+});
+test('1.0.75: efter hävd spärr flyttas mejl till mappen igen',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold(f.e.config.rules[0].target)]});
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();f.advance();await f.e.tick();assert.equal(f.api.calls.length,0,'spärrad');
+ assert.equal(await f.e.healHolds(),1);
+ await f.e.enqueue(f.messages.get(1));await f.e.tick();f.advance();await f.e.tick();await drain(f.e);assert.equal(f.api.calls.length,1,'flyttas efter läkning');
+});

@@ -11,6 +11,7 @@ Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thu
 - **Luftigare layout.** Standardläget "Luftig" har fått mer luft mellan kort, fält, rader och knappar.
 - **Nytt läge: Extra luftig.** Det ger ännu mer luft och väljs under Inställningar → Layout. Kompakt är som förut.
 - Textstorleken ändras aldrig av layoutvalet. I smala fönster blir det mindre luft, så att allt får plats.
+- **Ny signeringsnyckel.** Använder du `Uppdatera-SortBro.bat`: ladda ner den nya en gång från releasesidan. Den gamla säger STOPP vid 1.0.78 och senare. Thunderbirds egen uppdatering påverkas inte.
 
 ## Nyheter i 1.0.77
 

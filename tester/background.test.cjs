@@ -2450,7 +2450,7 @@ test('1.0.69: snabbval på en regel där det inte går öppnar den vanliga dialo
  assert.equal(JSON.stringify(engine.config),before,'ingenting sparat');
 });
 
-test('1.0.72: Kopiera dagens loggar tar alla dagens rader och inget från tidigare dagar',async()=>{
+test('1.0.73: Kopiera dagens loggar tar alla dagens rader och alla kvarvarande fel, även äldre',async()=>{
  const {app,api}=await loadBackground();stuckEngine(app);
  api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
  const now=Date.now(),start=new Date(now);start.setHours(0,0,30,0);
@@ -2459,13 +2459,15 @@ test('1.0.72: Kopiera dagens loggar tar alla dagens rader och inget från tidiga
  app.errorLogs=[C.event('error',0,+yesterday,'fel_fran_igar'),C.event('error',0,+start,'fel_i_dag')];
  const text=await app.handle({type:'exportAllLogs'});
  assert.match(text,/^SORTBRO – DAGENS LOGGAR \d{4}-\d{2}-\d{2}/);
- const a=text.indexOf('1/3 LAGET JUST NU'),b=text.indexOf('2/3 DAGENS FEL'),c=text.indexOf('3/3 DAGENS TEKNISKA LOGG');
+ const a=text.indexOf('1/3 LAGET JUST NU'),b=text.indexOf('2/3 KVARVARANDE'),c=text.indexOf('3/3 DAGENS TEKNISKA LOGG');
  assert(a>0&&b>a&&c>b,'alla tre delarna i ordning');
  assert.match(text.slice(a,b),/Bevakning: aktiv/,'läget just nu är med');
  assert.doesNotMatch(text.slice(a,b),/== Teknisk logg/,'rapportens eget loggutdrag tas inte med två gånger');
- assert.match(text.slice(b,c),/fel_i_dag/);assert.doesNotMatch(text,/fel_fran_igar/,'inga fel från i går');
+ assert.match(text.slice(b,c),/fel_i_dag/);assert.match(text.slice(b,c),/fel_fran_igar/,'kvarvarande fel från i går är med');
+ assert.match(text,/2\/3 KVARVARANDE EJ ATGARDADE FEL \(alla dagar\)/);
  assert.match(text.slice(c),/rad tidigt i dag/,'hela dagen, även tidigt på morgonen');assert.match(text.slice(c),/rad nyss/);
- assert.doesNotMatch(text,/rad fran igar/,'inga rader från i går');
+ assert.doesNotMatch(text,/rad fran igar/,'inga tekniska rader från i går');
+ assert.match(text.slice(a,b),/Sparrar: inga/,'spärrar visas alltid i läget');
 });
 
 /* 1.0.71: daglig hälsorapport i loggen. */
@@ -2495,4 +2497,18 @@ test('1.0.71: ett svep skriver en svep klart-rad',async()=>{
  const {app}=await loadBackground();fakeEngineWithRules(app);
  await app.runAllRules(false);
  assert(app.logs.some(x=>/^svep klart: skannade=0 koade=0/.test(x.data.detail||'')));
+});
+
+test('1.0.73: felrapporten listar spärrar som stoppar flyttar',async()=>{
+ const {app,api}=await loadBackground();stuckEngine(app);api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
+ app.engine.faultHolds=new Map([['account:konto-2',{scope:'account',accountId:'konto-2',folderId:'',code:'target_error',phase:'target_validate',reason:'folder_missing',at:Date.UTC(2026,11,10,9),ruleId:'r1'}]]);
+ const text=await app.reportText();
+ assert.match(text,/Sparrar: 1 \(rensa under Aktivitet/);
+ assert.match(text,/Sparr: account konto-2 - kod target_error, fas target_validate, orsak folder_missing, sedan 2026-12-10T09:00:00.000Z, regel Mejl från fortnox.se \(r1\)/);
+});
+test('1.0.73: hälsorapporten räknar svep från äldre versioner utan svep klart-rad',async()=>{
+ const {app}=await loadBackground();fakeEngineWithRules(app);app.engine.config.restOn=false;
+ const y=new Date();y.setDate(y.getDate()-1);y.setHours(10,0,0,0);const day=app.logDayOf(+y);
+ const rows=[C.event('debug',0,+y,'svep regel a (A): mappar=1'),C.event('debug',0,+y,'svep regel b (B): mappar=1'),C.event('debug',0,+y+3600000,'svep regel a (A): mappar=1'),C.event('debug',0,+y,'kontrollsvep: x')];
+ assert.match(app.healthSummary(day,rows),/svep=2 kontrollsvep=ja - allt ok/);
 });

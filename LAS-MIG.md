@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.73
+
+- **Kopiera dagens loggar** tar nu med alla kvarvarande ej åtgärdade fel, oavsett dag, och fortfarande alla dagens rader ur tekniska loggen.
+- **Spärrar syns:** läget visar alla spärrade mappar och konton, och svepraden visar `sparrade=` och `avvisade=`. Matchade mejl kan inte längre försvinna tyst ur ett svep.
+- **Hälsorapporten** räknar nu även svep från äldre versioner, så den varnar inte längre i onödan för "inget svep kördes".
+
 ## Nyheter i 1.0.72
 
 - **Kopiera dagens loggar:** knappen (förut *Kopiera alla loggar*) kopierar läget just nu och alla rader från i dag ur fellogg och teknisk logg, inget från tidigare dagar.

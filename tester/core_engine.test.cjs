@@ -2148,3 +2148,28 @@ test('1.0.68: Från-adress och domän som inte hör ihop krockar inte (Wordpress
  assert.equal(C.conflicts([endsWrong,fx]).length,0);
  assert.equal(C.conflicts([endsWrong,lim]).length,1);
 });
+
+/* 1.0.73: en spärrad väg får inte svälja matchade mejl tyst. */
+test('1.0.73: svepet räknar och loggar mejl som stoppas av en spärr',async()=>{
+ const setup=()=>{
+  const f=fixture({folderInfo:true,moveMode:'direct'});f.messages.clear();
+  f.messages.set(7,{...msg(7),author:'Fortnox <noreply@fortnox.se>',subject:'Faktura'});
+  const rule=C.validateRule({...base(),id:'fortnox',name:'Mejl från fortnox.se',target:'third',conditions:[{field:'domain',op:'equals',value:'fortnox.se'}]});
+  f.e.config.rules=[rule];const lines=[];const prev=f.e.hooks.debug;f.e.hooks.debug=t=>{lines.push(t);prev?.(t);};
+  return {f,rule,lines};
+ };
+ {const {f,rule}=setup();
+  f.e.faultHolds.set('folder:third',{});
+  const r=await f.e.sweepRuleChecked(rule,{force:true});assert.equal(r.isolated,true,'spärrad målmapp: regeln hoppas över som förut');}
+ {const {f,rule}=setup();
+  const ok=await f.e.sweepRuleChecked(rule,{force:true});assert.equal(ok.queued,1);assert.equal(ok.holdBlocked,0);assert.equal(ok.rejected,0);}
+ {const {f,rule,lines}=setup();
+  /* Spärren slår till först när mejlet ska köas (t.ex. målkontot spärrat mitt i svepet). */
+  f.e.faultHolds.set('folder:third',{});
+  let queried=false;const q=f.api.messages.query;f.api.messages.query=async(...a)=>{queried=true;return q(...a);};
+  const real=f.e.routeHeld.bind(f.e);f.e.routeHeld=(s,t,a)=>queried?real(s,t,a):false;
+  const held=await f.e.sweepRuleChecked(rule,{force:true});
+  assert.equal(held.queued,0);assert.equal(held.holdBlocked,1,'mejlet räknas som spärrat');
+  assert(lines.some(t=>/sparrade=1 avvisade=0/.test(t)),'svepraden visar spärren: '+lines.find(t=>/^svep regel/.test(t)));
+  assert(lines.some(t=>/1 mejl och \d+ mappar vantar pa en sparr \(folder:third\)/.test(t)),'och vilken spärr det gäller');}
+});

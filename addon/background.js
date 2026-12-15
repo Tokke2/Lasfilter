@@ -105,6 +105,10 @@ App.reportText=async(now=Date.now())=>{
   'Senaste svep: '+hm(e.lastSweep),'Regler: '+(e.config.rules||[]).length+' ('+(e.config.rules||[]).filter(r=>r.enabled).length+' aktiva)',
   'Regel med turen: '+(runs.active?name(runs.active):'ingen'),
   'Senaste halsorapport: '+(App.lastHealthReport||'ingen an')];
+ /* 1.0.73: spärrar (mapp eller konto) stoppar flyttar tyst – visa dem alltid. */
+ const holds=[...(e.faultHolds?.values?.()||[])];
+ lines.push('Sparrar: '+(holds.length?holds.length+' (rensa under Aktivitet nar orsaken ar atgardad)':'inga'));
+ for(const h of holds.slice(0,20))lines.push('Sparr: '+h.scope+' '+(h.scope==='account'?h.accountId:h.folderId)+' - kod '+h.code+', fas '+h.phase+', orsak '+h.reason+', sedan '+hm(h.at)+(h.ruleId?', regel '+name(h.ruleId):''));
  for(const p of runs.parked||[])lines.push('Vantande regel: '+name(p.id)+' - orsak '+p.reason+' - sedan '+hm(p.since));
  lines.push('Visningskontroll: '+(display.waiting?'vantar, forsok '+display.attempts+', nasta '+hm(display.retryAt):'svarar'));
  for(const t of display.tabs||[])lines.push('Flik som inte svarar: '+t.id+' ('+e.tabLabel(t)+') sedan '+hm(t.since)+', '+t.count+' forsok'+(t.skipped?' - hoppas over':''));
@@ -124,16 +128,17 @@ App.reportText=async(now=Date.now())=>{
 /* 1.0.70: allt i ett – felrapport, samlad fellogg och hela tekniska loggen –
    för en knapp "Kopiera dagens loggar". Samma innehåll som de enskilda loggarna,
    ingen mejltext. */
-/* 1.0.72: bara dagens loggar – men alla dagens rader. Läget just nu tas med
-   först (utan rapportens egna loggutdrag, som annars hade blivit dubbletter). */
+/* 1.0.72: dagens tekniska logg – alla dagens rader. Läget just nu tas med
+   först (utan rapportens egna loggutdrag, som annars hade blivit dubbletter).
+   1.0.73: felen är alla kvarvarande ej åtgärdade fel, oavsett dag. */
 App.allLogsText=async(now=Date.now())=>{
  const bar='='.repeat(60),today=App.logDayOf(now);
  const report=await App.reportText(now),cut=report.indexOf('== Ej atgardade fel ==');
  const state=(cut>0?report.slice(0,cut):report).trimEnd()+'\r\n';
- const errors=App.logRowsForDay(App.errorLogs,today),rows=App.logRowsForDay(App.logs,today);
- return ['SORTBRO – DAGENS LOGGAR '+today,'Skapad: '+new Date(now).toISOString(),'Urval: alla rader fran i dag ('+today+'), inget fran tidigare dagar.',
-  'Delar: 1 laget just nu, 2 dagens fel ('+errors.length+' rader), 3 dagens tekniska logg ('+rows.length+' rader)','',
-  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 DAGENS FEL',bar,App.errorLogText(errors),bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
+ const errors=C.cleanErrorLogs(App.errorLogs,now),rows=App.logRowsForDay(App.logs,today);
+ return ['SORTBRO – DAGENS LOGGAR '+today,'Skapad: '+new Date(now).toISOString(),'Urval: teknisk logg med alla rader fran i dag ('+today+') och alla kvarvarande ej atgardade fel, oavsett dag.',
+  'Delar: 1 laget just nu, 2 kvarvarande fel ('+errors.length+' rader), 3 dagens tekniska logg ('+rows.length+' rader)','',
+  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 KVARVARANDE EJ ATGARDADE FEL (alla dagar)',bar,App.errorLogText(errors),bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
 };
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
@@ -255,7 +260,10 @@ App.healthSummary=(day,rows=App.logs)=>{
  const list=App.logRowsForDay(rows,day),sum=name=>list.filter(x=>x.event===name).reduce((n,x)=>n+(x.data.count||0),0);
  const detail=re=>list.filter(x=>x.event==='debug'&&re.test(x.data.detail||'')).length;
  const errors=list.filter(x=>x.event==='error'||x.event==='queue_full').length;
- const sweeps=detail(/^svep klart/),control=detail(/^kontrollsvep/)>0;
+ /* Före 1.0.71 fanns ingen "svep klart"-rad: räkna då svepraderna för den regel som svepts oftast. */
+ let sweeps=detail(/^svep klart/);
+ if(!sweeps){const per=new Map();for(const x of list){const m=x.event==='debug'&&/^svep regel (\S+)/.exec(x.data.detail||'');if(m)per.set(m[1],(per.get(m[1])||0)+1);}sweeps=Math.max(0,...per.values());}
+ const control=detail(/^kontrollsvep/)>0;
  const c=App.engine?.config||{},[y,m,d]=day.split('-').map(Number),wd=new Date(y,m-1,d).getDay();
  const restDay=c.restOn!==false&&c.restWeekend!==false&&(wd===0||wd===6);
  if(!list.length)return 'halsorapport '+day+': ingen aktivitet loggad'+(restDay?' (vilodag)':' - var Thunderbird stangt?');

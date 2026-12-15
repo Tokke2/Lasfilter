@@ -2093,3 +2093,26 @@ test('1.0.64: skipJob lägger mejlet sist i kön',async()=>{
  const key=[...f.e.pending.values()][0].record.key;assert.equal(f.e.skipJob(key),true);
  assert.deepEqual([...f.e.pending.keys()],[2,1]);assert.equal(f.e.skipJob('nej'),false);
 });
+
+/* 1.0.65: mappcachen gäller per regel. Förr hoppade alla regler efter den första
+   över Inkorgen (cachade), så Fortnox-mejlen hittades aldrig av svepet. */
+test('1.0.65: en regel som läst Inkorgen får inte göra att nästa regel hoppar över den',async()=>{
+ const f=fixture({folderInfo:true,moveMode:'direct'});
+ f.messages.clear();
+ f.messages.set(7,{...msg(7),author:'Fortnox Status <noreply@fortnox.se>',subject:'Planerat underhåll'});
+ const google={...base(),id:'google',name:'Mejl från google.com',conditions:[{field:'domain',op:'equals',value:'google.com'}]};
+ const fortnox={...base(),id:'fortnox',name:'Mejl från fortnox.se',target:'third',conditions:[{field:'domain',op:'equals',value:'fortnox.se'}]};
+ f.e.config.rules=[C.validateRule(google)];
+ const g=await f.e.catchUp('google');assert.equal(g.matched,0);assert(g.searchedFolders>=1,'google läser Inkorgen');
+ f.e.config.rules=[C.validateRule(google),C.validateRule(fortnox)];
+ const r=await f.e.catchUp('fortnox');
+ assert.equal(r.cachedFolders,0,'Inkorgen är inte cachad för fortnox-regeln');
+ assert.equal(r.matched,1);assert.equal(r.queued,1,'Fortnox-mejlet köas');
+ const again=await f.e.catchUp('google');assert(again.cachedFolders>=1,'cachen gäller fortfarande per regel');
+});
+test('1.0.65: sweepAll hittar mejl för alla regler i samma mapp',async()=>{
+ const f=fixture({folderInfo:true,moveMode:'direct'});f.messages.clear();
+ f.messages.set(7,{...msg(7),author:'Fortnox Status <noreply@fortnox.se>',subject:'Underhåll'});
+ f.e.config.rules=[C.validateRule({...base(),id:'google',conditions:[{field:'domain',op:'equals',value:'google.com'}]}),C.validateRule({...base(),id:'fortnox',target:'third',conditions:[{field:'domain',op:'equals',value:'fortnox.se'}]})];
+ const r=await f.e.sweepAll();assert.equal(r.queued,1,'Fortnox-mejlet hittas fast google-regeln läste Inkorgen först');
+});

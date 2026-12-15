@@ -726,10 +726,14 @@ class Engine {
     // förra svepet utan träffar. Invalideras vid nya mejl, lässtatus, flytt och
     // regeländring, så inget kan missas.
     const info=await this.folderInfo(folder.id);
-    const cached=force?null:this.folderCache.get(folder.id);
+    /* 1.0.65: cachen gäller per regel. Förr delade alla regler samma post, så
+       när första regeln hade läst Inkorgen hoppade alla andra regler över den –
+       deras mejl hittades aldrig av svepet. */
+    const cached=force?null:this.folderCache.get(folder.id)?.byRule?.get(rule.id);
+    const remember=entry=>{const f=this.folderCache.get(folder.id);const byRule=f?.byRule instanceof Map?f.byRule:new Map();byRule.set(rule.id,entry);this.folderCache.set(folder.id,{byRule});};
     if(info&&info.total===0){
      emptyFolders++;this.cacheStats.empty++;
-     this.folderCache.set(folder.id,{total:0,unread:info.unread??0,scanned:true,rulesVersion:this.config.rulesVersion});
+     remember({total:0,unread:info.unread??0,scanned:true,rulesVersion:this.config.rulesVersion});
      continue;
     }
     if(info&&cached&&cached.scanned&&cached.rulesVersion===this.config.rulesVersion&&cached.total===info.total&&cached.unread===info.unread){
@@ -800,7 +804,7 @@ class Engine {
      if(page?.id)await this.withTimeout(this.api.messages.abortList(page.id),2000,()=>{}).catch(()=>{});
      // Queue overflow must be revisited even if message counts stay unchanged
      // (for example in test mode). It is batching, not a permanent count limit.
-     if(info)this.folderCache.set(folder.id,{total:info.total,unread:info.unread,scanned:finished===true&&deferred===deferredBefore,rulesVersion:this.config.rulesVersion});
+     if(info)remember({total:info.total,unread:info.unread,scanned:finished===true&&deferred===deferredBefore,rulesVersion:this.config.rulesVersion});
     }
     const gap=this.folderGap();
     if(gap&&this.enabled())await new Promise(r=>setTimeout(r,gap));

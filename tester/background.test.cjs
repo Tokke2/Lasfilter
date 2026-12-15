@@ -420,7 +420,26 @@ test('knappen Kör alla regler nu tvingar en full genomsökning',async()=>{
  await app.handle({type:'sweepNow'});
  assert.equal(calls[0]?.force,true,'knappen ska läsa om allt, inte lita på cachen');
  await tick.settle(app.autoSweep());
- assert.equal(calls[calls.length-1]?.force,false,'det tidsstyrda svepet får använda cachen');
+ assert.equal(calls[calls.length-1]?.force,true,'1.0.66: dagens första automatiska svep är ett kontrollsvep utan cache');
+ await tick.settle(app.autoSweep());
+ assert.equal(calls[calls.length-1]?.force,false,'därefter får det tidsstyrda svepet använda cachen');
+ tick.advance(24*3600000);await tick.settle(app.autoSweep());
+ assert.equal(calls[calls.length-1]?.force,true,'nästa dag: nytt kontrollsvep');
+ assert(app.logs.some(l=>/kontrollsvep: alla mappar lases om/.test(l.data?.detail||'')));
+});
+test('1.0.66: svepvakten sveper när viloperioden slutar och när ett svep uteblivit',async()=>{
+ const {app,tick}=await loadBackground();let resting=true;const calls=[];
+ const e=fakeEngine(app,{restState:()=>({resting,until:0}),sweepAll:async opts=>{calls.push(opts);return {scanned:0,queued:0,deferred:0,searchedFolders:1,skippedFolders:0,emptyFolders:0,cachedFolders:0};}});
+ app.lastAutoSweep=tick.now();
+ assert.equal(app.sweepGuard(tick.now()),null,'vilar: inget svep');
+ resting=false;await tick.settle(app.sweepGuard(tick.now()));
+ assert.equal(calls.length,1,'vilan slut: svep direkt');
+ assert(app.logs.some(l=>/svepvakt: viloperioden slut/.test(l.data?.detail||'')));
+ assert.equal(app.sweepGuard(tick.now()),null,'nyss svept: inget nytt');
+ tick.advance((e.config.sweepMinutes+6)*60000);await tick.settle(app.sweepGuard(tick.now()));
+ assert.equal(calls.length,2,'uteblivet svep körs');
+ assert(app.logs.some(l=>/svepvakt: automatiska svepet uteblev/.test(l.data?.detail||'')));
+ e.enabled=()=>false;tick.advance(3*3600000);assert.equal(app.sweepGuard(tick.now()),null,'pausad: ingen vakt');
 });
 
 test('Inkorgen skannas en gång och ger både avsändare och ämnesord',async()=>{

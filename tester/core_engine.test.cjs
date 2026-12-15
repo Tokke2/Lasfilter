@@ -2116,3 +2116,12 @@ test('1.0.65: sweepAll hittar mejl för alla regler i samma mapp',async()=>{
  f.e.config.rules=[C.validateRule({...base(),id:'google',conditions:[{field:'domain',op:'equals',value:'google.com'}]}),C.validateRule({...base(),id:'fortnox',target:'third',conditions:[{field:'domain',op:'equals',value:'fortnox.se'}]})];
  const r=await f.e.sweepAll();assert.equal(r.queued,1,'Fortnox-mejlet hittas fast google-regeln läste Inkorgen först');
 });
+
+test('1.0.66: en cachepost gäller högst tre timmar',async()=>{
+ const f=fixture({folderInfo:true});
+ f.messages.set(9,{...msg(9),subject:'Hej',author:'x@other.invalid',folder:{id:'brt',accountId:'a'}});
+ await f.e.catchUp('rule1');
+ assert((await f.e.catchUp('rule1')).cachedFolders>=1,'oförändrad mapp hoppas över');
+ f.advance(3*3600000);
+ assert.equal((await f.e.catchUp('rule1')).cachedFolders,0,'efter tre timmar läses mappen om');
+});

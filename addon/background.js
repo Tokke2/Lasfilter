@@ -571,11 +571,16 @@ App.runAllRules=async(force=false)=>{
    – tyst när bevakningen är pausad eller stoppad,
    – ett tyst andra försök när kontona inte svarar ännu (vanligt precis vid start),
    – och först därefter en läsbar felrad i loggen. */
+/* 1.0.66: kontrollsvep. Första automatiska svepet varje dag läser alla mappar
+   för alla regler utan cache, så att inget kan bli kvar på grund av cachen. */
+App.forcedSweepDay='';
 App.autoSweep=async({starting=false}={})=>{
  /* Viloperiod (1.0.64): inga automatiska svep medan reglerna vilar. */
  if(App.engine?.restState?.().resting)return {...App.emptySweep,skipped:'resting'};
+ const today=App.logDayOf(Date.now()),force=App.forcedSweepDay!==today;
+ if(force&&App.engine?.enabled?.())App.log('debug',0,'kontrollsvep: alla mappar lases om for alla regler (en gang per dag)');
  const attempt=async()=>{
-  try{return {result:await App.runAllRules()};}
+  try{const result=await App.runAllRules(force);if(force&&result&&!result.skipped&&!result.busy)App.forcedSweepDay=today;return {result};}
   catch(error){return {code:error instanceof C.RuleError?error.code:(error?.name||'Error')};}
  };
  /* Vid start får kontona ofta inte tid att svara ännu: försök igen efter 10 sekunder och
@@ -715,9 +720,25 @@ App.pulse=()=>{
  catch(error){App.log('debug',0,'puls_fel '+(error?.name||'Error')+' - pulsen fortsatter');}
  finally{App.schedulePulse();}
 };
+/* 1.0.66: svepvakt. Svep direkt när viloperioden slutar, och ett svep som av
+   någon anledning uteblivit (timern somnade, Thunderbird var upptaget) körs. */
+App.wasResting=null;App.sweepGuardBusy=false;
+App.sweepGuard=(now=Date.now())=>{
+ const e=App.engine;if(!e?.enabled?.()||App.sweepGuardBusy)return null;
+ const resting=!!e.restState?.().resting,ended=App.wasResting===true&&!resting;
+ App.wasResting=resting;
+ if(resting)return null;
+ const last=App.lastAutoSweep||e.lastSweep||0;
+ const late=e.config.hourly&&last>0&&now-last>=e.config.sweepMinutes*60000+5*60000;
+ if(!ended&&!late)return null;
+ App.log('debug',0,ended?'svepvakt: viloperioden slut - svep nu':'svepvakt: automatiska svepet uteblev - svep nu');
+ App.sweepGuardBusy=true;
+ return App.autoSweep().catch(()=>{}).finally(()=>{App.sweepGuardBusy=false;});
+};
 App.pulseBody=()=>{
  const now=Date.now(),gap=App.lastTickAt?now-App.lastTickAt:0;
  App.lastTickAt=now;App.refreshReaderPause();
+ App.sweepGuard(now);
  /* Ett glapp på över två minuter betyder att datorn sovit eller att Thunderbird stått still.
     Har svepet hunnit bli försenat tar vi igen det direkt i stället för att vänta på timern. */
  if(gap>120000&&App.sweepOverdue(now))App.autoSweep().catch(()=>{});

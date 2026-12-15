@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.66
+
+- **Kontrollsvep:** dagens första automatiska svep läser alla mappar för alla regler utan cache.
+- **Svepvakt:** svep direkt när viloperioden slutar, och ett uteblivet svep körs inom 5 minuter.
+- **Cachen gäller högst 3 timmar,** sedan läses mappen om.
+
 ## Nyheter i 1.0.65
 
 - **Rättat:** det automatiska svepet hoppade över Inkorgen för alla regler utom den första. Nu letar varje regel i alla sina mappar.

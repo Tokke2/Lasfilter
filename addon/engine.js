@@ -730,13 +730,15 @@ class Engine {
        när första regeln hade läst Inkorgen hoppade alla andra regler över den –
        deras mejl hittades aldrig av svepet. */
     const cached=force?null:this.folderCache.get(folder.id)?.byRule?.get(rule.id);
-    const remember=entry=>{const f=this.folderCache.get(folder.id);const byRule=f?.byRule instanceof Map?f.byRule:new Map();byRule.set(rule.id,entry);this.folderCache.set(folder.id,{byRule});};
+    const remember=entry=>{entry.at=this.now();const f=this.folderCache.get(folder.id);const byRule=f?.byRule instanceof Map?f.byRule:new Map();byRule.set(rule.id,entry);this.folderCache.set(folder.id,{byRule});};
     if(info&&info.total===0){
      emptyFolders++;this.cacheStats.empty++;
      remember({total:0,unread:info.unread??0,scanned:true,rulesVersion:this.config.rulesVersion});
      continue;
     }
-    if(info&&cached&&cached.scanned&&cached.rulesVersion===this.config.rulesVersion&&cached.total===info.total&&cached.unread===info.unread){
+    /* 1.0.66: en cachepost gäller högst tre timmar. Två mejl som byter plats ger
+       samma antal – efter tre timmar läses mappen ändå om. */
+    if(info&&cached&&cached.scanned&&cached.rulesVersion===this.config.rulesVersion&&cached.total===info.total&&cached.unread===info.unread&&this.now()-(cached.at||0)<this.cacheTtlMs()){
      cachedFolders++;this.cacheStats.hits++;continue;
     }
     this.cacheStats.misses++;
@@ -998,6 +1000,7 @@ class Engine {
   if(this.activeRule?.id===job.record.ruleId)this.activeRule.progressAt=this.now();
   this.change();return true;
  }
+ cacheTtlMs(){return this.hooks.cacheTtlMs??3*3600000;}
  restState(){return this.hooks.restState?this.hooks.restState():C.restState(this.config,this.now());}
  ruleParkMs(){return this.hooks.ruleParkMs??this.displayParkMs();}
  ruleState(){

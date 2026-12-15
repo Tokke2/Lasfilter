@@ -1060,6 +1060,14 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
  el('density').value='comfortable';fire(el('density'),'change');
  el('lineSpacing').value='normal';fire(el('lineSpacing'),'change');
  await until(()=>doc.documentElement.dataset.largeText==='false'&&doc.documentElement.dataset.density==='comfortable'&&doc.documentElement.dataset.lineSpacing==='normal','normal layout återställd');
+ /* 1.0.78: tre layoutnivåer – Luftig (standard), Extra luftig och Kompakt. */
+ check([...el('density').options].map(o=>o.value).join()==='comfortable,airy,compact','layoutvalet har Luftig, Extra luftig och Kompakt');
+ el('density').value='airy';fire(el('density'),'change');
+ await until(()=>doc.documentElement.dataset.density==='airy','extra luftig layout aktiveras');
+ check(doc.documentElement.style.getPropertyValue('--base')===baseSize,'extra luftig ändrar inte textstorleken');
+ await w.refresh();check(el('density').value==='airy','extra luftig finns kvar efter uppdatering');
+ el('density').value='comfortable';fire(el('density'),'change');
+ await until(()=>doc.documentElement.dataset.density==='comfortable','tillbaka till luftig');
 
  doc.querySelector('[data-view="rules"]').click();
  el('newFolderBtn').focus();el('newFolderBtn').click();

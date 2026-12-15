@@ -146,6 +146,7 @@ const I18N={
   densityLabel:"Layout",
   densityCompact:"Kompakt",
   densityComfortable:"Luftig",
+  densityAiry:"Extra luftig",
   lineSpacingLabel:"Radavstånd i lästext",
   lineSpacingNormal:"Normalt",
   lineSpacingRoomy:"Extra luftigt",
@@ -1124,6 +1125,7 @@ const I18N={
   densityLabel:"Layout",
   densityCompact:"Compact",
   densityComfortable:"Comfortable",
+  densityAiry:"Extra roomy",
   lineSpacingLabel:"Text line spacing",
   lineSpacingNormal:"Normal",
   lineSpacingRoomy:"Extra spacing",
@@ -2093,7 +2095,7 @@ function applyLanguage(lang){
 
 function applyAppearance(prefs){
  const root=document.documentElement,size=Number(prefs.fontSize)||14;
- root.dataset.density=prefs.density==='compact'?'compact':'comfortable';
+ root.dataset.density=['compact','airy'].includes(prefs.density)?prefs.density:'comfortable';
  root.dataset.lineSpacing=prefs.lineSpacing==='roomy'?'roomy':'normal';
  root.dataset.largeText=String(size>=20);
  $('density').value=root.dataset.density;$('lineSpacing').value=root.dataset.lineSpacing;

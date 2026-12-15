@@ -2586,3 +2586,8 @@ test('1.0.77: lås upp kräver bekräftelse och startar ett svep',async()=>{
  await app.handle({type:'unlockHold',key:'folder:x',confirmed:true});await app.handle({type:'unlockHold',all:true,confirmed:true});
  assert.deepEqual(calls,['["folder:x"]','"all"']);assert.equal(healed,4);
 });
+test('1.0.78: layoutvalet Extra luftig sparas',async()=>{
+ const {app}=await loadBackground();
+ const p=await app.handle({type:'prefs',prefs:{density:'airy'}});assert.equal(p.density,'airy');
+ const q=await app.handle({type:'prefs',prefs:{density:'jattestor'}});assert.equal(q.density,'airy','okänt värde behåller det gamla');
+});

@@ -3872,3 +3872,56 @@ th[aria-sort="descending"] .log-sort-mark {
 .rest-times input[type="time"] {
   width: 100%;
 }
+
+/* 1.0.78: luftigare layout. "Luftig" (standard) får mer luft mellan kort,
+   fält och knappar; "Extra luftig" ännu mer. Kompakt är oförändrad och
+   typsnittet ändras aldrig. Smala fönster får mindre luft så att allt ryms. */
+:root:not([data-density="compact"]) {
+  --row-padding: 18px;
+  --card-padding: 26px;
+  --layout-gap: 26px;
+  --control-y: 10px;
+  --reading-leading: 1.62;
+}
+:root[data-density="airy"] {
+  --row-padding: 22px;
+  --card-padding: 32px;
+  --layout-gap: 32px;
+  --control-y: 12px;
+  --reading-leading: 1.72;
+}
+:root[data-line-spacing="roomy"] { --reading-leading: 1.85; }
+:root:not([data-density="compact"]) .workspace, :root:not([data-density="compact"]) .settings-grid { gap: var(--layout-gap); }
+:root:not([data-density="compact"]) .field { margin: 12px 0 14px; gap: 7px; }
+:root:not([data-density="compact"]) .form-section { margin-top: 22px; padding-top: 18px; }
+:root:not([data-density="compact"]) .hero-card { padding: 24px 28px; margin: 20px 0 20px; }
+:root:not([data-density="compact"]) .hero-card.intro-collapsed { padding: 14px 20px; }
+:root:not([data-density="compact"]) .run-guide { padding: 16px 20px; margin-bottom: 20px; gap: 16px; }
+:root:not([data-density="compact"]) .stats { gap: 16px; margin-bottom: 24px; }
+:root:not([data-density="compact"]) .stat { padding: 16px 20px; }
+:root:not([data-density="compact"]) .card-foot { gap: 10px; padding: 16px var(--card-padding) 14px; margin-top: 14px; }
+:root:not([data-density="compact"]) .top-actions,
+:root:not([data-density="compact"]) .bar-actions,
+:root:not([data-density="compact"]) .activity-tool-actions,
+:root:not([data-density="compact"]) .intro-actions,
+:root:not([data-density="compact"]) .modal-actions { gap: 12px; }
+:root:not([data-density="compact"]) .toggle-label { gap: 10px; padding-block: 4px; }
+:root:not([data-density="compact"]) .display-tabs { gap: 10px; margin: 0 0 20px; }
+:root:not([data-density="compact"]) .display-tab { padding: 12px 16px; gap: 8px 12px; }
+:root:not([data-density="compact"]) .notice { margin-bottom: 16px; }
+:root:not([data-density="compact"]) main { padding-bottom: 40px; }
+:root[data-density="airy"] .field { margin: 16px 0 18px; gap: 8px; }
+:root[data-density="airy"] .form-section { margin-top: 28px; padding-top: 22px; }
+:root[data-density="airy"] .hero-card { padding: 30px 34px; margin: 24px 0 26px; }
+:root[data-density="airy"] .hero-card.intro-collapsed { padding: 18px 24px; }
+:root[data-density="airy"] .run-guide { padding: 20px 24px; margin-bottom: 26px; }
+:root[data-density="airy"] .stats { gap: 20px; margin-bottom: 30px; }
+:root[data-density="airy"] .stat { padding: 20px 24px; }
+:root[data-density="airy"] .toggle-label { padding-block: 6px; }
+@media (max-width: 620px) {
+  :root:not([data-density="compact"]) { --card-padding: 16px; --layout-gap: 16px; --row-padding: 14px; }
+  :root:not([data-density="compact"]) .hero-card, :root[data-density="airy"] .hero-card { padding: 16px 18px; margin: 14px 0; }
+  :root:not([data-density="compact"]) .run-guide, :root[data-density="airy"] .run-guide { padding: 13px 14px; }
+  :root:not([data-density="compact"]) .stats, :root[data-density="airy"] .stats { gap: 10px; margin-bottom: 16px; }
+  :root:not([data-density="compact"]) .stat, :root[data-density="airy"] .stat { padding: 12px 14px; }
+}

@@ -109,3 +109,13 @@ test('layouten har steg för smala, vanliga och mycket breda fönster',()=>{
  assert.match(css,/@media \(prefers-contrast: more\)/,'ökad kontrast ska stödjas');
  assert.match(css,/@media \(forced-colors: active\)/,'tvingade systemfärger ska stödjas');
 });
+test('1.0.78: luftigare layout – standard och extra luftig, smala fönster får mindre luft',()=>{
+ const std=block(':root:not([data-density="compact"]) {'),airy=block(':root[data-density="airy"] {');
+ const px=(b,n)=>Number((b.match(new RegExp('--'+n+':\\s*(\\d+)px'))||[])[1]);
+ const base=block(':root {');
+ for(const n of ['card-padding','layout-gap','row-padding'])assert.ok(px(std,n)>px(base,n)&&px(airy,n)>px(std,n),n+' växer: grund < luftig < extra luftig');
+ assert.doesNotMatch(std+airy,/--base|font-size/,'typsnittet ändras aldrig av layouten');
+ const i=css.lastIndexOf('@media (max-width: 620px)');assert.ok(i>css.indexOf(':root[data-density="airy"] {'),'mobilregeln ligger efter');
+ assert.match(css.slice(i),/--card-padding:\s*16px/,'smala fönster får mindre luft');
+ assert.ok(css.lastIndexOf(':root[data-line-spacing="roomy"]')>css.indexOf(':root:not([data-density="compact"]) {'),'luftigt radavstånd vinner fortfarande');
+});

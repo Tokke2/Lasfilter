@@ -1878,7 +1878,7 @@ App.handle=async msg=>{
    const p=msg.prefs||{},next={...App.prefs};
    if(['system','light','dark'].includes(p.theme))next.theme=p.theme;
    if(Number.isInteger(p.fontSize)&&p.fontSize>=12&&p.fontSize<=24)next.fontSize=p.fontSize;
-   if(['compact','comfortable'].includes(p.density))next.density=p.density;
+   if(['compact','comfortable','airy'].includes(p.density))next.density=p.density;
    if(['normal','roomy'].includes(p.lineSpacing))next.lineSpacing=p.lineSpacing;
    if(typeof p.introCollapsed==='boolean')next.introCollapsed=p.introCollapsed;
    if(typeof p.lastRule==='string'&&p.lastRule.length<=80)next.lastRule=p.lastRule;
@@ -1966,7 +1966,7 @@ App.ready=(async()=>{
  const p=data.prefs||{};
  if(['system','light','dark'].includes(p.theme))App.prefs.theme=p.theme;
  if(Number.isInteger(p.fontSize)&&p.fontSize>=12&&p.fontSize<=24)App.prefs.fontSize=p.fontSize;
- if(['compact','comfortable'].includes(p.density))App.prefs.density=p.density;
+ if(['compact','comfortable','airy'].includes(p.density))App.prefs.density=p.density;
  if(['normal','roomy'].includes(p.lineSpacing))App.prefs.lineSpacing=p.lineSpacing;
  if(typeof p.introCollapsed==='boolean')App.prefs.introCollapsed=p.introCollapsed;
  if(typeof p.lastRule==='string'&&p.lastRule.length<=80)App.prefs.lastRule=p.lastRule;

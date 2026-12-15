@@ -6,6 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.78
+
+- **Luftigare layout.** Standardläget "Luftig" har fått mer luft mellan kort, fält, rader och knappar.
+- **Nytt läge: Extra luftig.** Det ger ännu mer luft och väljs under Inställningar → Layout. Kompakt är som förut.
+- Textstorleken ändras aldrig av layoutvalet. I smala fönster blir det mindre luft, så att allt får plats.
+
 ## Nyheter i 1.0.77
 
 - **Lås upp mappar.** Varje spärrad mapp eller spärrat konto visas nu på en egen rad överst i SortBro. Raden visar mappen, sedan när den är spärrad och orsaken. Med **Lås upp** låser du upp just den mappen, och med **Lås upp alla** låser du upp alla. Ett svep startar direkt, så att mejl som väntat flyttas.

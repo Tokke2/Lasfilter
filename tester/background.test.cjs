@@ -2450,18 +2450,22 @@ test('1.0.69: snabbval på en regel där det inte går öppnar den vanliga dialo
  assert.equal(JSON.stringify(engine.config),before,'ingenting sparat');
 });
 
-test('1.0.70: Kopiera alla loggar ger felrapport, fellogg och hela tekniska loggen i en text',async()=>{
+test('1.0.72: Kopiera dagens loggar tar alla dagens rader och inget från tidigare dagar',async()=>{
  const {app,api}=await loadBackground();stuckEngine(app);
  api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
- const now=Date.now();
- app.logs=[C.event('debug',0,now-5*3600000,'gammal rad'),C.event('debug',0,now-60000,'ny rad')];
- app.log('error',0,'motor_stoppad code=move_error');
+ const now=Date.now(),start=new Date(now);start.setHours(0,0,30,0);
+ const yesterday=new Date(start);yesterday.setDate(yesterday.getDate()-1);yesterday.setHours(23,0,0,0);
+ app.logs=[C.event('debug',0,+yesterday,'rad fran igar'),C.event('debug',0,+start,'rad tidigt i dag'),C.event('debug',0,now-1000,'rad nyss')];
+ app.errorLogs=[C.event('error',0,+yesterday,'fel_fran_igar'),C.event('error',0,+start,'fel_i_dag')];
  const text=await app.handle({type:'exportAllLogs'});
- assert.match(text,/^SORTBRO – ALLA LOGGAR/);
- const a=text.indexOf('SORTBRO – FELRAPPORT'),b=text.indexOf('SORTBRO – SAMLAD FELLOGG'),c=text.indexOf('SORTBRO – TEKNISK APPLOGG');
+ assert.match(text,/^SORTBRO – DAGENS LOGGAR \d{4}-\d{2}-\d{2}/);
+ const a=text.indexOf('1/3 LAGET JUST NU'),b=text.indexOf('2/3 DAGENS FEL'),c=text.indexOf('3/3 DAGENS TEKNISKA LOGG');
  assert(a>0&&b>a&&c>b,'alla tre delarna i ordning');
- assert.match(text.slice(c),/gammal rad/,'den tekniska delen har hela loggen, inte bara två timmar');
- assert.match(text.slice(b,c),/move_error/,'felloggen är med');
+ assert.match(text.slice(a,b),/Bevakning: aktiv/,'läget just nu är med');
+ assert.doesNotMatch(text.slice(a,b),/== Teknisk logg/,'rapportens eget loggutdrag tas inte med två gånger');
+ assert.match(text.slice(b,c),/fel_i_dag/);assert.doesNotMatch(text,/fel_fran_igar/,'inga fel från i går');
+ assert.match(text.slice(c),/rad tidigt i dag/,'hela dagen, även tidigt på morgonen');assert.match(text.slice(c),/rad nyss/);
+ assert.doesNotMatch(text,/rad fran igar/,'inga rader från i går');
 });
 
 /* 1.0.71: daglig hälsorapport i loggen. */

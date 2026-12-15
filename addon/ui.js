@@ -230,10 +230,10 @@ const I18N={
   logViewHelp:"Inga mejltexter. Loggen kan innehålla regelnamn och domäner; granska den innan du delar den.",
   logViewErrors:"Fellogg",
   logViewTech:"Teknisk logg",
-  logViewAll:"Alla loggar",
-  copyAllLogsBtn:"Kopiera alla loggar",
-  copyAllLogsTitle:"Kopierar felrapport, fellogg och teknisk logg i ett svep – klistra in i chatten vid felsökning.",
-  copyAllLogsDone:"Alla loggar är kopierade ({kb} kB). Klistra in dem i chatten.",
+  logViewAll:"Dagens loggar",
+  copyAllLogsBtn:"Kopiera dagens loggar",
+  copyAllLogsTitle:"Kopierar läget just nu och alla dagens rader ur fellogg och teknisk logg – klistra in i chatten vid felsökning.",
+  copyAllLogsDone:"Dagens loggar är kopierade ({kb} kB). Klistra in dem i chatten.",
   copyAllLogsManual:"Kopiering nekades. Texten är markerad – tryck Ctrl+C (Mac: ⌘C).",
   logViewCopy:"Kopiera",
   logViewSave:"Spara som…",
@@ -1200,10 +1200,10 @@ const I18N={
   logViewHelp:"No message text. The log may contain rule names and domains; review it before sharing.",
   logViewErrors:"Error log",
   logViewTech:"Technical log",
-  logViewAll:"All logs",
-  copyAllLogsBtn:"Copy all logs",
-  copyAllLogsTitle:"Copies the error report, error log and technical log in one go – paste into the chat when troubleshooting.",
-  copyAllLogsDone:"All logs are copied ({kb} kB). Paste them into the chat.",
+  logViewAll:"Today's logs",
+  copyAllLogsBtn:"Copy today's logs",
+  copyAllLogsTitle:"Copies the current state and all of today's lines from the error log and technical log – paste into the chat when troubleshooting.",
+  copyAllLogsDone:"Today's logs are copied ({kb} kB). Paste them into the chat.",
   copyAllLogsManual:"Copying was denied. The text is selected – press Ctrl+C (Mac: ⌘C).",
   logViewCopy:"Copy",
   logViewSave:"Save as…",
@@ -4242,7 +4242,7 @@ async function saveLogCopy(kind){
  savingLogAs=true;for(const id of logSaveButtons)$(id).disabled=true;
  try{
   const text=await rpc(kind==='errors'?'exportErrorLog':kind==='all'?'exportAllLogs':'exportTextLog');
-  const name=kind==='errors'?'sortbro-fellogg':kind==='all'?'sortbro-alla-loggar':'sortbro-tekniklogg';
+  const name=kind==='errors'?'sortbro-fellogg':kind==='all'?'sortbro-dagens-loggar':'sortbro-tekniklogg';
   const accepted=await saveLogTextAs(text,paths().logs+name+'-'+new Date().toISOString().slice(0,10)+'.txt');
   toast(T(accepted?'saveLogAsStarted':'saveLogAsCancelled'));
  }finally{savingLogAs=false;for(const id of logSaveButtons)$(id).disabled=false;}

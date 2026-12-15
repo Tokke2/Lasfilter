@@ -122,12 +122,18 @@ App.reportText=async(now=Date.now())=>{
  return lines.join('\r\n')+'\r\n';
 };
 /* 1.0.70: allt i ett – felrapport, samlad fellogg och hela tekniska loggen –
-   för en knapp "Kopiera alla loggar". Samma innehåll som de enskilda loggarna,
+   för en knapp "Kopiera dagens loggar". Samma innehåll som de enskilda loggarna,
    ingen mejltext. */
+/* 1.0.72: bara dagens loggar – men alla dagens rader. Läget just nu tas med
+   först (utan rapportens egna loggutdrag, som annars hade blivit dubbletter). */
 App.allLogsText=async(now=Date.now())=>{
- const bar='='.repeat(60);
- return ['SORTBRO – ALLA LOGGAR','Skapad: '+new Date(now).toISOString(),'Delar: 1 felrapport, 2 fellogg, 3 teknisk logg','',
-  bar,'1/3',bar,await App.reportText(now),bar,'2/3',bar,App.errorLogText(),bar,'3/3',bar,App.technicalLogText()].join('\r\n');
+ const bar='='.repeat(60),today=App.logDayOf(now);
+ const report=await App.reportText(now),cut=report.indexOf('== Ej atgardade fel ==');
+ const state=(cut>0?report.slice(0,cut):report).trimEnd()+'\r\n';
+ const errors=App.logRowsForDay(App.errorLogs,today),rows=App.logRowsForDay(App.logs,today);
+ return ['SORTBRO – DAGENS LOGGAR '+today,'Skapad: '+new Date(now).toISOString(),'Urval: alla rader fran i dag ('+today+'), inget fran tidigare dagar.',
+  'Delar: 1 laget just nu, 2 dagens fel ('+errors.length+' rader), 3 dagens tekniska logg ('+rows.length+' rader)','',
+  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 DAGENS FEL',bar,App.errorLogText(errors),bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
 };
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en

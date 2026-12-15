@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.72
+
+- **Kopiera dagens loggar:** knappen (förut *Kopiera alla loggar*) kopierar läget just nu och alla rader från i dag ur fellogg och teknisk logg, inget från tidigare dagar.
+
 ## Nyheter i 1.0.71
 
 - **Signerade uppdateringar:** `Uppdatera-SortBro.bat` installerar bara en fil som är signerad med SortBros nyckel. En ändrad fil stoppas, även om kontrollsumman har bytts ut. Releasen har nu tio filer, bland dem `SortBro-Thunderbird.xpi.sig`.

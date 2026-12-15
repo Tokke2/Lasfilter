@@ -1438,18 +1438,18 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
   check(!!el('copyAllLogsActivity'),'och under Aktivitet');
   let copied='';Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async t=>{copied=t;}}});
   el('toast').textContent='';el('copyAllLogs').click();
-  await until(()=>/ALLA LOGGAR/.test(copied),'alla loggar hamnar i urklipp');
+  await until(()=>/DAGENS LOGGAR/.test(copied),'alla loggar hamnar i urklipp');
   check(/fellogg/i.test(copied)&&/teknisk logg/i.test(copied),'texten innehåller både fellogg och teknisk logg');
-  await until(()=>/Alla loggar är kopierade \(\d+ kB\)/.test(el('toast')?.textContent||''),'kvittot säger att allt är kopierat: "'+(el('toast')?.textContent||'')+'"');
+  await until(()=>/Dagens loggar är kopierade \(\d+ kB\)/.test(el('toast')?.textContent||''),'kvittot säger att allt är kopierat: "'+(el('toast')?.textContent||'')+'"');
   check(el('logModal').hidden,'lyckad kopiering öppnar inget fönster');
   Object.defineProperty(w.navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied');}}});
   el('copyAllLogsActivity').click();
-  await until(()=>!el('logModal').hidden&&/ALLA LOGGAR/.test(el('logViewText').value),'nekat urklipp visar allt i loggfönstret');
+  await until(()=>!el('logModal').hidden&&/DAGENS LOGGAR/.test(el('logViewText').value),'nekat urklipp visar allt i loggfönstret');
   await sleep(50);
   const f=el('logViewText');
   check(el('logViewAll').getAttribute('aria-pressed')==='true','fliken Alla loggar är vald');
   check(f.selectionStart===0&&f.selectionEnd===f.value.length,'hela texten är markerad för Ctrl+C');
-  w.applyLanguage('en');check(el('copyAllLogs').textContent==='Copy all logs'&&el('logViewAll').textContent==='All logs','knapparna översätts');w.applyLanguage('sv');
+  w.applyLanguage('en');check(el('copyAllLogs').textContent==="Copy today's logs"&&el('logViewAll').textContent==="Today's logs",'knapparna översätts');w.applyLanguage('sv');
   el('logViewClose').click();
  }
 

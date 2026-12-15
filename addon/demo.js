@@ -163,7 +163,7 @@ globalThis.LasDemo=(()=>{
    case 'exportErrorLog':data=LasCore.errorLogText(state.logs,{version:'demo',tbVersion:'demo'});break;
    case 'exportReport':data='SORTBRO – FELRAPPORT (förhandsvisning)\r\nVersion: demo\r\nBevakning: testlage\r\n';break;
    case 'exportTextLog':data='SORTBRO – TEKNISK APPLOGG (förhandsvisning)\r\n\r\n'+state.logs.map(l=>new Date(l.at||Date.now()).toISOString()+'\t'+(l.name||'')+'\t'+(l.count??0)+'\t'+(l.data?.detail||'')).join('\r\n');break;
-   case 'exportAllLogs':data='SORTBRO – ALLA LOGGAR (förhandsvisning)\r\n1/3 felrapport\r\n2/3 fellogg\r\n'+LasCore.errorLogText(state.logs,{version:'demo',tbVersion:'demo'})+'3/3 teknisk logg\r\n';break;
+   case 'exportAllLogs':data='SORTBRO – DAGENS LOGGAR (förhandsvisning)\r\n1/3 laget just nu\r\n2/3 fellogg\r\n'+LasCore.errorLogText(state.logs,{version:'demo',tbVersion:'demo'})+'3/3 teknisk logg\r\n';break;
    case 'exportLog':data={format:'lasfilter-technical-log',version:1,events:state.logs};break;
    case 'import':{
     const b=m.backup;

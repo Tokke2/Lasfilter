@@ -107,7 +107,7 @@ App.reportText=async(now=Date.now())=>{
   'Senaste halsorapport: '+(App.lastHealthReport||'ingen an')];
  /* 1.0.73: spärrar (mapp eller konto) stoppar flyttar tyst – visa dem alltid. */
  const holds=[...(e.faultHolds?.values?.()||[])];
- lines.push('Sparrar: '+(holds.length?holds.length+' (rensa under Aktivitet nar orsaken ar atgardad)':'inga'));
+ lines.push('Sparrar: '+(holds.length?holds.length+' (las upp under Aktivitet - Las upp)':'inga'));
  for(const h of holds.slice(0,20))lines.push('Sparr: '+h.scope+' '+(h.scope==='account'?h.accountId:h.folderId)+' - kod '+h.code+', fas '+h.phase+', orsak '+h.reason+', sedan '+hm(h.at)+(h.ruleId?', regel '+name(h.ruleId):''));
  for(const p of runs.parked||[])lines.push('Vantande regel: '+name(p.id)+' - orsak '+p.reason+' - sedan '+hm(p.since));
  lines.push('Visningskontroll: '+(display.waiting?'vantar, forsok '+display.attempts+', nasta '+hm(display.retryAt):'svarar'));
@@ -1831,6 +1831,12 @@ App.handle=async msg=>{
    App.engine.displayStuckTabs.delete(tab.id);
    App.log('debug',0,'visningskontroll: anvandaren stangde flik '+tab.id+' ('+App.engine.tabLabel(tab)+')');
    App.engine.retryDisplay();App.kick();return App.snapshot();
+  });
+  /* 1.0.77: lås upp en spärrad mapp/ett konto, eller alla. Kräver bekräftelse. */
+  case 'unlockHold':return App.write(async()=>{
+   if(msg.confirmed!==true||!(msg.all===true||typeof msg.key==='string'))throw new C.RuleError('bad_request');
+   const n=await App.engine.unlockHolds(msg.all===true?'all':[msg.key]);
+   App.afterHeal(n);return App.snapshot();
   });
   case 'exportReport':return App.reportText();
   case 'exportAllLogs':return App.allLogsText();

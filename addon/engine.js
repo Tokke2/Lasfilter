@@ -152,6 +152,19 @@ class Engine {
   }finally{this.healingHolds=false;}
   return healed;
  }
+ /* 1.0.77: användaren låser upp en mapp eller ett konto själv. En spärr sätts
+    alltid före flyttanropet (called=false), så ingen flytt är på väg och inget
+    osäkert släpps. Osäkra flyttar och globala stopp rörs inte här. */
+ async unlockHolds(keys){
+  const list=keys==='all'?[...this.faultHolds.keys()]:Array.isArray(keys)?keys:[];
+  if(!list.length||list.some(k=>typeof k!=='string'||!this.faultHolds.has(k)||this.faultHolds.get(k).called!==false))throw new C.RuleError('bad_request');
+  for(const key of list){
+   const h=this.faultHolds.get(key);this.faultHolds.delete(key);this.holdProbes?.delete(key);
+   this.log('debug',0,'sparr upplast av anvandaren: '+h.scope+' '+(h.scope==='account'?h.accountId:h.folderId)+' (var '+h.phase+'/'+h.reason+')');
+  }
+  await this.saveHealth();this.invalidateFolders();this.change();this.hooks.kick?.();
+  return list.length;
+ }
  async probeHold(h){
   if(h.scope==='account'){
    if(typeof this.api.accounts?.get!=='function')return false;
@@ -891,7 +904,7 @@ class Engine {
     return {scanned,queued:0,deferred,searchedFolders,skippedFolders,emptyFolders,cachedFolders,matched,inTarget,handled,wouldQueue,trial:true,trialNew,trialTotal};
    }
    this.debug('svep regel '+rule.id+' ('+rule.name+'): mappar='+folders.length+' lyckade='+searchedFolders+' hoppade='+skippedFolders+' tomma='+emptyFolders+' cachade='+cachedFolders+' skannade='+scanned+' matchade='+matched+' i_mal='+inTarget+' klara='+handled+' koade='+queued+' nasta_batch='+deferred+' sparrade='+held+' avvisade='+rejected+(heldFolders?' sparrade_mappar='+heldFolders:'')+' lage='+(this.config.dryRun?'torrprov':'flytt')+(direct?' direkt':' last')+(force?' tvingad':''));
-   if(held||heldFolders)this.debug('svep regel '+rule.id+': '+held+' mejl och '+heldFolders+' mappar vantar pa en sparr ('+[...heldKeys].slice(0,4).join(', ')+') - inget flyttas dit forran sparren rensats under Aktivitet');
+   if(held||heldFolders)this.debug('svep regel '+rule.id+': '+held+' mejl och '+heldFolders+' mappar vantar pa en sparr ('+[...heldKeys].slice(0,4).join(', ')+') - inget flyttas dit forran sparren havs (automatiskt eller Las upp under Aktivitet)');
    this.log('catchup',queued);this.change();
    return {holdBlocked:held,rejected,heldFolders,scanned,queued,deferred,searchedFolders,skippedFolders,emptyFolders,cachedFolders,matched,inTarget,handled,wouldQueue};
   }finally{this.sweeping=Math.max(0,this.sweeping-1);if(this.pending.size)this.hooks.kick?.();}

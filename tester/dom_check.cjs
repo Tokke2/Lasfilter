@@ -1410,6 +1410,24 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
  check(healthCalls.filter(x=>x==='clearBlocked').length===1,'endast den separata bekräftade knappen begär rensning');
  w.LasDemo.request=healthRequest;w.LasDemo.setState(healthBefore);w.applyLanguage('sv');await w.refresh();
  check(el('healthGuide').hidden,'guiden döljs när inga incidenter finns');
+ /* 1.0.77: varje spärrad mapp kan låsas upp, var för sig eller alla. */
+ const heldA={...healthIssue,folderId:'held-a',reason:'timeout',phase:'folder_query'},heldB={...healthIssue,id:'incident-1000-2',folderId:'held-b'};
+ w.LasDemo.setState({health:{global:null,holds:[heldA,heldB]},fault:'',blocked:0});await w.refresh();
+ check(!el('heldFolders').hidden&&el('heldFolders').querySelectorAll('button[data-key]').length===2,'spärrade mappar listas med en Lås upp-knapp var');
+ check(/Spärrad mapp:/.test(txt('heldFolders'))&&/svarade inte i tid/.test(txt('heldFolders'))&&/Lås upp alla \(2\)/.test(txt('heldFolders')),'raden säger mapp, orsak och lås upp alla');
+ w.confirm=()=>false;el('heldFolders').querySelector('button[data-key="folder:held-a"]').click();await sleep(40);
+ check(w.LasDemo.setState({}).health.holds.length===2,'nekad bekräftelse låser inte upp');
+ w.confirm=()=>true;el('heldFolders').querySelector('button[data-key="folder:held-a"]').click();
+ await until(()=>w.LasDemo.setState({}).health.holds.length===1,'en mapp låses upp',false,6000);
+ check(w.LasDemo.setState({}).health.holds[0].folderId==='held-b','bara den valda mappen låstes upp');
+ await until(()=>el('heldFolders').querySelectorAll('button[data-key]').length===1&&!el('heldFolders').querySelector('button[data-all]'),'listan ritas om',false,6000);
+ w.LasDemo.setState({health:{global:null,holds:[heldA,heldB]}});await w.refresh();
+ el('heldFolders').querySelector('button[data-all]').click();
+ await until(()=>w.LasDemo.setState({}).health.holds.length===0,'lås upp alla',false,6000);
+ await until(()=>el('heldFolders').hidden,'rutan döljs utan spärrar',false,6000);
+ w.LasDemo.setState({health:{global:null,holds:[heldA]}});await w.refresh();w.applyLanguage('en');w.renderHeldFolders(w.LasDemo.setState({}));
+ check(/Locked folder:/.test(txt('heldFolders'))&&/Unlock/.test(txt('heldFolders')),'översatt till engelska');
+ w.LasDemo.setState(healthBefore);w.applyLanguage('sv');await w.refresh();
 
  /* Visa logg (1.0.53): loggen öppnas direkt i appen. */
  {

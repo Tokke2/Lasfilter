@@ -195,6 +195,12 @@ globalThis.LasDemo=(()=>{
    case 'learnOff':{state.learn={off:true,suggestions:[]};data=state;break;}
    case 'learnToggle':{const off=m.off===true;state.learn={off,suggestions:off?[]:(state.learn?.suggestions||[])};data=state;break;}
    case 'restoreBackup':if(!snapshots[m.index])throw new LasCore.RuleError('bad_request');saveRules(snapshots[m.index].rules);state.config.paused=true;state.config.dryRun=true;data=state;break;
+   case 'unlockHold':{
+    if(m.confirmed!==true)throw new LasCore.RuleError('bad_request');
+    const holds=state.health?.holds||[],keyOf=h=>h.scope+':'+(h.scope==='account'?h.accountId:h.folderId);
+    if(m.all!==true&&!holds.some(h=>keyOf(h)===m.key))throw new LasCore.RuleError('bad_request');
+    state.health={global:state.health?.global||null,holds:m.all===true?[]:holds.filter(h=>keyOf(h)!==m.key)};data=state;break;
+   }
    case 'clearBlocked':if(m.confirmed!==true)throw new LasCore.RuleError('bad_request');state.health={global:null,holds:[]};state.fault='';state.blocked=0;state.config.paused=false;data=state;break;
    case 'sweepNow':
     /* Samma svar som den riktiga bakgrunden: pausat läge kör ingenting, annars en liten fiktiv körning. */

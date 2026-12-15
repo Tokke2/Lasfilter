@@ -2503,7 +2503,7 @@ test('1.0.73: felrapporten listar spärrar som stoppar flyttar',async()=>{
  const {app,api}=await loadBackground();stuckEngine(app);api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
  app.engine.faultHolds=new Map([['account:konto-2',{scope:'account',accountId:'konto-2',folderId:'',code:'target_error',phase:'target_validate',reason:'folder_missing',at:Date.UTC(2026,11,10,9),ruleId:'r1'}]]);
  const text=await app.reportText();
- assert.match(text,/Sparrar: 1 \(rensa under Aktivitet/);
+ assert.match(text,/Sparrar: 1 \(las upp under Aktivitet/);
  assert.match(text,/Sparr: account konto-2 - kod target_error, fas target_validate, orsak folder_missing, sedan 2026-12-10T09:00:00.000Z, regel Mejl från fortnox.se \(r1\)/);
 });
 test('1.0.73: hälsorapporten räknar svep från äldre versioner utan svep klart-rad',async()=>{
@@ -2577,4 +2577,12 @@ test('1.0.76: hävd spärr startar ett svep',async()=>{
  const {app,tick}=await loadBackground();let sweeps=0;app.autoSweep=async()=>{sweeps++;return {};};
  app.afterHeal(2);tick.advance(1500);await tick.flush(5);
  assert.equal(sweeps,1);assert(app.logs.some(l=>/sparrar havda: 2 - svep startas/.test(l.data?.detail||'')));
+});
+test('1.0.77: lås upp kräver bekräftelse och startar ett svep',async()=>{
+ const {app}=await loadBackground();const calls=[];let healed=0;
+ app.engine.unlockHolds=async keys=>{calls.push(JSON.stringify(keys));return keys==='all'?3:1;};app.afterHeal=n=>{healed+=n;};
+ await assert.rejects(app.handle({type:'unlockHold',key:'folder:x'}),'utan bekräftelse');
+ await assert.rejects(app.handle({type:'unlockHold',confirmed:true}),'utan mapp');
+ await app.handle({type:'unlockHold',key:'folder:x',confirmed:true});await app.handle({type:'unlockHold',all:true,confirmed:true});
+ assert.deepEqual(calls,['["folder:x"]','"all"']);assert.equal(healed,4);
 });

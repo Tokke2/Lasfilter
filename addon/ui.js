@@ -684,6 +684,11 @@ const I18N={
   stuckTabSince:'sedan kl. {time}, {n} försök',
   stuckTabGo:'Gå till fliken',stuckTabClose:'Stäng fliken',
   stuckTabCloseConfirm:'Stänga fliken? Mejlen i den påverkas inte – bara fliken stängs.',
+  heldFolderTitle:'Spärrad mapp:',heldAccountTitle:'Spärrat konto:',heldSince:'sedan {time}',heldReasonTimeout:'svarade inte i tid',heldReasonOther:'orsak {reason}',
+  heldUnlock:'Lås upp',heldUnlockAll:'Lås upp alla ({n})',
+  heldUnlockConfirm:'Låsa upp {name}? Inga mejl flyttas till eller från den så länge den är spärrad. Ingen flytt pågick när spärren sattes. Ett svep startar direkt.',
+  heldUnlockAllConfirm:'Låsa upp alla {n} spärrade mappar och konton? Ingen flytt pågick när spärrarna sattes. Ett svep startar direkt.',
+  toastHeldUnlocked:'Upplåst. Ett svep startar så att väntande mejl flyttas.',
   toastStuckTabClosed:'Fliken stängdes. Visningskontrollen provas igen.',
   copyReportBtn:'Kopiera felrapport',
   reportCopied:'Felrapporten är kopierad. Klistra in den i chatten.',
@@ -1657,6 +1662,11 @@ const I18N={
   stuckTabSince:'since {time}, {n} tries',
   stuckTabGo:'Go to tab',stuckTabClose:'Close tab',
   stuckTabCloseConfirm:'Close the tab? The messages in it are not affected – only the tab is closed.',
+  heldFolderTitle:'Locked folder:',heldAccountTitle:'Locked account:',heldSince:'since {time}',heldReasonTimeout:'did not answer in time',heldReasonOther:'reason {reason}',
+  heldUnlock:'Unlock',heldUnlockAll:'Unlock all ({n})',
+  heldUnlockConfirm:'Unlock {name}? No emails are moved to or from it while it is locked. No move was running when the lock was set. A sweep starts right away.',
+  heldUnlockAllConfirm:'Unlock all {n} locked folders and accounts? No move was running when the locks were set. A sweep starts right away.',
+  toastHeldUnlocked:'Unlocked. A sweep starts so waiting emails are moved.',
   toastStuckTabClosed:'The tab was closed. The display check is retried.',
   copyReportBtn:'Copy error report',
   reportCopied:'The error report is copied. Paste it in the chat.',
@@ -2637,6 +2647,24 @@ function renderStuckTabs(state){
   box.append(row);
  }
 }
+/* 1.0.77: spärrade mappar och konton, var för sig, med en knapp för att låsa upp. */
+function heldName(h){
+ if(h.scope==='account')return folders.find(f=>f.accountId===h.accountId)?.accountName||h.accountId;
+ return folders.find(f=>f.id===h.folderId)?.label||h.folderId;
+}
+function renderHeldFolders(state){
+ const box=$('heldFolders');if(!box)return;
+ const holds=(state.health?.holds||[]).filter(h=>h&&h.called===false);
+ box.replaceChildren();box.hidden=!holds.length;
+ for(const h of holds){
+  const row=el('div','display-tab'),key=h.scope+':'+(h.scope==='account'?h.accountId:h.folderId);
+  const parts=[heldName(h),T('heldSince').replace('{time}',new Date(h.at).toLocaleString(locale())),h.reason==='timeout'?T('heldReasonTimeout'):T('heldReasonOther').replace('{reason}',h.reason)];
+  row.append(el('strong','',T(h.scope==='account'?'heldAccountTitle':'heldFolderTitle')+' '),el('span','',parts.join(' · ')));
+  const b=el('button','button secondary',T('heldUnlock'));b.type='button';b.dataset.key=key;b.dataset.name=heldName(h);row.append(b);
+  box.append(row);
+ }
+ if(holds.length>1){const all=el('button','button secondary',T('heldUnlockAll').replace('{n}',String(holds.length)));all.type='button';all.dataset.all='1';box.append(all);}
+}
 function renderStatus(next){
  state=next;applyTheme(state.prefs);applySeason(state.prefs);renderReaderPause();renderHealth();
  const cfg=state.config,active=cfg.rules.filter(r=>r.enabled).length;
@@ -2693,7 +2721,7 @@ function renderStatus(next){
   notice.hidden=true;notice.className='notice';notice.textContent='';
   if(displayRetry)displayRetry.hidden=true;
  }
- renderStuckTabs(state);
+ renderStuckTabs(state);renderHeldFolders(state);
  $('lastCheck').textContent=state.lastCheck?T('lastCheckPrefix')+new Date(state.lastCheck).toLocaleTimeString(locale())+' · '+state.stats.checks+T('lastCheckCountSuffix'):T('lastCheckWaiting');
  if($('autoRunInfo')){
   const n=state.config.rules.filter(r=>r.enabled).length;
@@ -4379,6 +4407,14 @@ async function copyReport(){
  finally{copyingReport=false;}
 }
 for(const id of ['copyReport','copyReportNotice'])handle(id,'click',copyReport);
+handle('heldFolders','click',async event=>{
+ const button=event.target?.closest?.('button[data-key],button[data-all]');if(!button)return;
+ const all=button.dataset.all==='1',n=(state.health?.holds||[]).length;
+ if(!confirm(all?T('heldUnlockAllConfirm').replace('{n}',String(n)):T('heldUnlockConfirm').replace('{name}',button.dataset.name||button.dataset.key)))return;
+ button.disabled=true;
+ try{renderStatus(await rpc('unlockHold',all?{all:true,confirmed:true}:{key:button.dataset.key,confirmed:true}));toast(T('toastHeldUnlocked'));}
+ catch(e){alertError(e);}finally{button.disabled=false;}
+});
 handle('displayTabs','click',async event=>{
  const button=event.target?.closest?.('button[data-tab]');if(!button)return;
  const tabId=Number(button.dataset.tab);if(!Number.isSafeInteger(tabId))return;

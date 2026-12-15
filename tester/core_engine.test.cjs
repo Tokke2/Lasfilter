@@ -2260,3 +2260,17 @@ test('1.0.76: hävd spärr glömmer mappbilden och ber om ett svep',async()=>{
  f.e.folderCache.set('inbox',{byRule:new Map([['r1',{scanned:true}]])});let asked=0;f.e.hooks.healed=n=>{asked=n;};
  assert.equal(await f.e.healHolds(),1);assert.equal(asked,1);assert.equal(f.e.folderCache.size,0,'inkorgen läses om');
 });
+test('1.0.77: användaren låser upp en mapp, eller alla',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold('sub1'),{...hold('brt'),id:'incident-1-2'},{...hold('third'),id:'incident-1-3'}]});
+ f.e.folderCache.set('inbox',{byRule:new Map()});
+ assert.equal(await f.e.unlockHolds(['folder:sub1']),1);assert.deepEqual([...f.e.faultHolds.keys()],['folder:brt','folder:third']);
+ assert.equal(f.e.folderCache.size,0,'mappbilden glöms');
+ assert(f.logs.some(l=>/sparr upplast av anvandaren: folder sub1/.test(l.data?.detail||'')));
+ await assert.rejects(f.e.unlockHolds(['folder:okand']),'okänd spärr avvisas');await assert.rejects(f.e.unlockHolds([]));
+ assert.equal(await f.e.unlockHolds('all'),2);assert.equal(f.e.faultHolds.size,0);
+ await assert.rejects(f.e.unlockHolds('all'),'inget att låsa upp');
+});
+test('1.0.77: upplåsning rör aldrig ett globalt stopp eller en osäker flytt',async()=>{
+ const f=fixture();f.e.restoreHealth({global:{...hold(''),scope:'global',folderId:'',called:null,code:'uncertain_move',phase:'move_call',reason:'not_confirmed'},holds:[hold('sub1')]});
+ await f.e.unlockHolds('all');assert.equal(f.e.faultHolds.size,0);assert.equal(f.e.failure.code,'uncertain_move');assert.equal(f.e.fault,'uncertain_move');
+});

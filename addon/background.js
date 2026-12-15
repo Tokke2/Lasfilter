@@ -1473,6 +1473,7 @@ App.save=async(next,{backup=false,discard=false,replaceStored=false}={})=>{
  const backups=backup?[{time:new Date().toISOString(),config:structuredClone(e.config)},...App.backups].slice(0,5):App.backups;
  await App.write(()=>B.storage.local.set({config:next,backups,work:e.recordList()}));
  e.config=next;e.epoch++;e.invalidateFolders();for(const j of e.pending.values())j.hiddenSince=null;
+ if(typeof App.syncLinkMenu==='function')App.syncLinkMenu();
  if(replaceStored&&App.storageProtected){App.storageProtected=false;App.protectReason='';App.log('debug',0,'uppdateringsskydd havt: nya regler sparades efter ditt val');}
  App.backups=backups;App.changed();
 };
@@ -2075,6 +2076,7 @@ App.syncMenu=()=>{
   if(!B.menus?.update)return;
   Promise.resolve(B.menus.update(ADD_SENDER_MENU_ID,{title:App.addSenderMenuTitle()})).catch(()=>{});
   Promise.resolve(B.menus.update(MENU_ID,{title:App.menuTitle()})).catch(()=>{});
+  App.syncLinkMenu?.();
  }catch{}
 };
 try{
@@ -2083,9 +2085,94 @@ try{
   Promise.resolve(B.menus.create({id:ADD_SENDER_MENU_ID,title:App.addSenderMenuTitle(),contexts:['message_list']})).catch(()=>{});
  }
 }catch{}
-App.ready.then(()=>App.syncMenu()).catch(()=>{});
+/* 1.0.69: snabbval "Koppla avsändaren till regel ▸ <regel>". Ett klick lägger
+   Från-adressen som ELLER-villkor i regeln – utan att öppna SortBro. Regler där
+   det inte går säkert (OCH-regel med flera villkor, fullt) visas inte; "Fler
+   val…" öppnar den vanliga dialogen. Undermenyn byggs om när reglerna ändras. */
+const LINK_MENU_ID='sortbro-link-sender',LINK_MORE_ID='sortbro-link-more',LINK_PREFIX='sortbro-link:';
+App.linkMenuTitle=()=>App.prefs?.lang==='en'?'SortBro: Link sender to rule':'SortBro: Koppla avsändaren till regel';
+App.linkMenuRules=()=>(App.engine?.config?.rules||[]).filter(r=>r&&!(r.match==='all'&&r.conditions.length>1)&&r.conditions.length<C.LIMITS.conditions).slice(0,30);
+App.linkRuleTitle=(r,linked=false)=>(linked?'✓ ':'')+(r.name||'?')+(r.enabled?'':(App.prefs?.lang==='en'?' (off)':' (avstängd)'));
+App.linkMenuIds=[];App.linkMenuKey='';
+App.syncLinkMenu=async()=>{
+ try{
+  if(!B.menus?.create)return;
+  const rules=App.linkMenuRules(),en=App.prefs?.lang==='en';
+  const key=JSON.stringify([en,rules.map(r=>[r.id,r.name,r.enabled])]);
+  if(key===App.linkMenuKey)return;App.linkMenuKey=key;
+  await Promise.resolve(B.menus.update?.(LINK_MENU_ID,{title:App.linkMenuTitle()})).catch(()=>{});
+  const old=App.linkMenuIds;App.linkMenuIds=[];
+  for(const id of old)await Promise.resolve(B.menus.remove?.(id)).catch(()=>{});
+  const add=async opts=>{App.linkMenuIds.push(opts.id);await Promise.resolve(B.menus.create({...opts,parentId:LINK_MENU_ID,contexts:['message_list']})).catch(()=>{});};
+  for(const r of rules)await add({id:LINK_PREFIX+r.id,title:App.linkRuleTitle(r)});
+  await add({id:'sortbro-link-sep',type:'separator'});
+  await add({id:LINK_MORE_ID,title:en?'More choices…':'Fler val…'});
+ }catch{}
+};
+App.selectedSenders=async info=>{
+ const list=Array.isArray(info?.selectedMessages?.messages)?info.selectedMessages.messages:[];
+ const out=[];
+ for(const m of list.slice(0,50)){
+  let author=m?.author;
+  if(!author&&m?.id!==undefined){try{author=(await B.messages.get(m.id))?.author;}catch{}}
+  const address=C.email(author);if(address&&!out.includes(address))out.push(address);
+ }
+ return out;
+};
+App.linkSender=async(info,ruleId)=>{
+ const senders=await App.selectedSenders(info);if(!senders.length)throw new C.RuleError('sender_invalid');
+ return App.mutate(async()=>{
+  const e=App.engine;let rule=e.config.rules.find(r=>r.id===ruleId);if(!rule)throw new C.RuleError('bad_id');
+  let added=0;
+  for(const address of senders){
+   const plan=C.addSenderCondition(rule,address,false);
+   if(!plan.duplicate){rule=plan.rule;added++;}
+  }
+  if(added){
+   await App.checkRules([rule]);
+   const rules=e.config.rules.map(r=>r.id===rule.id?rule:r);
+   await App.save({...e.config,rules,revision:e.config.revision+1,rulesVersion:e.config.rulesVersion+1},{backup:true,discard:true});
+   App.scheduleAutoBackup?.();
+  }
+  App.log('debug',0,'snabbval: '+added+' avsandare kopplad(e) till regeln '+String(rule.name||'').slice(0,60)+(senders.length>added?' ('+(senders.length-added)+' fanns redan)':''));
+  /* Kvitto utan extra behörighet: en bock på knappen i några sekunder. */
+  Promise.resolve(B.browserAction?.setBadgeText?.({text:'✓'})).catch(()=>{});
+  Promise.resolve(B.browserAction?.setBadgeBackgroundColor?.({color:'#1E9E74'})).catch(()=>{});
+  setTimeout(()=>App.changed(),4000);
+  return {added,existing:senders.length-added};
+ });
+};
+try{
+ if(B.menus?.create)Promise.resolve(B.menus.create({id:LINK_MENU_ID,title:App.linkMenuTitle(),contexts:['message_list']})).catch(()=>{});
+}catch{}
+App.ready.then(()=>{App.syncMenu();return App.syncLinkMenu();}).catch(()=>{});
+/* Bock framför regler som redan har avsändaren – visas när menyn öppnas. */
+try{
+ B.menus?.onShown?.addListener(async info=>{
+  try{
+   if(!info?.menuIds?.includes?.(LINK_MENU_ID))return;
+   const senders=await App.selectedSenders(info);if(!senders.length)return;
+   for(const r of App.linkMenuRules()){
+    let linked=true;for(const a of senders){try{if(!C.addSenderCondition(r,a,false).duplicate){linked=false;break;}}catch{linked=false;break;}}
+    await Promise.resolve(B.menus.update(LINK_PREFIX+r.id,{title:App.linkRuleTitle(r,linked)})).catch(()=>{});
+   }
+   Promise.resolve(B.menus.refresh?.()).catch(()=>{});
+  }catch{}
+ });
+}catch{}
 if(B.menus?.onClicked)B.menus.onClicked.addListener((info,tab)=>{
+ const item=String(info?.menuItemId||'');
+ if(item===LINK_MORE_ID){App.ruleFromMessage(info,'add').catch(()=>App.log('error',0,'hogerklicksmeny_misslyckades'));return;}
+ if(item.startsWith(LINK_PREFIX)){
+  App.ready.then(()=>App.linkSender(info,item.slice(LINK_PREFIX.length))).catch(()=>{
+   /* Gick det inte (fel regeltyp, skyddade regler …) visas den vanliga dialogen med förklaring. */
+   App.log('debug',0,'snabbval gick inte - oppnar dialogen');
+   return App.ruleFromMessage(info,'add');
+  }).catch(()=>App.log('error',0,'hogerklicksmeny_misslyckades'));
+  return;
+ }
  if(![MENU_ID,ADD_SENDER_MENU_ID].includes(info?.menuItemId))return;
+
  App.ruleFromMessage(info,info.menuItemId===ADD_SENDER_MENU_ID?'add':'new').catch(()=>App.log('error',0,'hogerklicksmeny_misslyckades'));
 });
 B.folders.onFolderInfoChanged.addListener(folder=>{

@@ -1336,8 +1336,11 @@ test('snabbmenyns titel följer språkvalet',async()=>{
  assert.match(updates[0][1],/^SortBro: Skapa regel/,'svensk titel när inget annat valts');
  await tick.settle(app.handle({type:'prefs',prefs:{lang:'en'}}));
  assert.match(app.menuTitle(),/^SortBro: Create a rule/,'engelsk titel efter språkbytet');
- assert.equal(updates.at(-1)[0],'sortbro-rule-from-message','menyn uppdateras, inte en ny rad');
- assert.match(updates.at(-1)[1],/Create a rule/);
+ /* 1.0.69: undermenyn "Koppla avsändaren till regel" byggs om vid språkbyte, så leta upp menyraden. */
+ const last=updates.filter(u=>u[0]==='sortbro-rule-from-message').at(-1);
+ assert(last,'menyn uppdateras, inte en ny rad');assert(!updates.some(u=>u[0]==='create'&&/Create a rule/.test(u[1])),'ingen ny rad för samma val');
+ assert.match(last[1],/Create a rule/);
+ assert(updates.some(u=>u[0]==='sortbro-link-sender'&&/Link sender/.test(u[1])),'snabbvalet följer också språket');
 });
 
 /* ── Samlad fellogg ─────────────────────────────────────────────────────── */
@@ -2413,4 +2416,36 @@ test('1.0.64: viloperioden sparas, valideras och finns i felrapporten',async()=>
  assert.equal(app.engine.config.restFrom,'21:15','saknat värde behåller det gamla');
  await assert.rejects(app.handle({type:'setOptions',...base(),restFrom:'25:00'}));
  await assert.rejects(app.handle({type:'setOptions',...base(),restOn:'ja'}));
+});
+
+/* 1.0.69: snabbval i högermenyn – koppla avsändaren direkt till en regel. */
+test('1.0.69: snabbvalet listar bara regler där avsändaren kan läggas till och byggs om vid ändring',async()=>{
+ const api=stubApi(),created=[],removed=[];api.menus.create=async x=>created.push(x);api.menus.remove=async id=>removed.push(id);
+ const {app}=await loadBackground(api);inboxAccount(api);const engine=senderFixture(app);
+ engine.config.rules.push(C.validateRule({id:'and-rule',name:'OCH',enabled:true,source:'inbox',sourceAccount:'a',scope:'folder',target:'fin',match:'all',conditions:[{field:'domain',op:'equals',value:'a.se'},{field:'subject',op:'contains',value:'x'}]}));
+ app.linkMenuKey='';await app.syncLinkMenu();
+ assert(created.some(x=>x.id==='sortbro-link-sender'&&x.contexts.includes('message_list')),'huvudvalet finns');
+ const kids=created.filter(x=>x.parentId==='sortbro-link-sender').map(x=>x.id);
+ assert(kids.includes('sortbro-link:sender-rule'),'regeln Kvitton listas');
+ assert(!kids.includes('sortbro-link:and-rule'),'OCH-regel med flera villkor listas inte');
+ assert(kids.includes('sortbro-link-more'),'Fler val… finns');
+ const count=created.length;await app.syncLinkMenu();assert.equal(created.length,count,'ingen ombyggnad utan ändring');
+ engine.config.rules[0]={...engine.config.rules[0],name:'Kvitton 2'};await app.syncLinkMenu();
+ assert(removed.includes('sortbro-link:sender-rule'),'gamla rader tas bort');
+ assert(created.some(x=>x.id==='sortbro-link:sender-rule'&&x.title==='Kvitton 2'),'nytt namn visas');
+});
+test('1.0.69: ett klick lägger Från-adressen i regeln och sparar – dubbletter hoppas över',async()=>{
+ const {app,api}=await loadBackground();inboxAccount(api);const engine=senderFixture(app);
+ const info={selectedMessages:{messages:[{id:1,author:'Ny <NY@example.se>'},{id:2,author:'old@example.se'},{id:3,author:'ny@example.se'}]}};
+ const result=await app.linkSender(info,'sender-rule');
+ assert.deepEqual(JSON.parse(JSON.stringify(result)),{added:1,existing:1});
+ const r=engine.config.rules[0];assert.equal(r.match,'any');assert.deepEqual(r.conditions.map(c=>c.value),['old@example.se','ny@example.se']);
+ assert.equal(engine.config.revision,1);
+ const again=await app.linkSender(info,'sender-rule');assert.equal(again.added,0);assert.equal(engine.config.revision,1,'inget nytt att spara');
+});
+test('1.0.69: snabbval på en regel där det inte går öppnar den vanliga dialogen',async()=>{
+ const {app,api}=await loadBackground();inboxAccount(api);const engine=senderFixture(app,{conditions:[{field:'domain',op:'equals',value:'old.se'},{field:'subject',op:'contains',value:'Faktura'}]});
+ const before=JSON.stringify(engine.config);
+ await assert.rejects(app.linkSender({selectedMessages:{messages:[{id:1,author:'n@example.se'}]}},'sender-rule'),e=>e.code==='sender_and');
+ assert.equal(JSON.stringify(engine.config),before,'ingenting sparat');
 });

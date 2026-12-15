@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.69
+
+- **Koppla avsändaren till regel:** högerklicka på ett mejl → *SortBro: Koppla avsändaren till regel* → välj regel. Från-adressen läggs till som ett ELLER-villkor direkt, och en bock visar regler som redan har adressen. *Fler val…* öppnar den vanliga dialogen.
+
 ## Nyheter i 1.0.68
 
 - **Färre falska krockvarningar:** en regel på exakt Från-adress krockar inte längre med en regel på en annan domän (t.ex. wordpress@limoeurope.com mot fortnox.se).

@@ -145,7 +145,10 @@ class Engine {
      this.debug('sparr kvar: '+where+' svarar inte annu - nytt forsok om '+Math.round(this.holdRetryMs(p.n)/60000)+' min');
     }
    }
-   if(healed){await this.saveHealth();this.change();this.hooks.kick?.();}
+   /* 1.0.76: mejl som avvisades medan spärren låg kvar (även nya mejl i
+      inkorgen) ligger kvar i sina mappar. Glöm mappbilden och be om ett svep,
+      så att de flyttas nu i stället för om flera timmar. */
+   if(healed){await this.saveHealth();this.invalidateFolders();this.change();this.hooks.kick?.();try{this.hooks.healed?.(healed);}catch{}}
   }finally{this.healingHolds=false;}
   return healed;
  }

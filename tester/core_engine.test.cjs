@@ -2255,3 +2255,8 @@ test('1.0.75: efter hävd spärr flyttas mejl till mappen igen',async()=>{
  assert.equal(await f.e.healHolds(),1);
  await f.e.enqueue(f.messages.get(1));await f.e.tick();f.advance();await f.e.tick();await drain(f.e);assert.equal(f.api.calls.length,1,'flyttas efter läkning');
 });
+test('1.0.76: hävd spärr glömmer mappbilden och ber om ett svep',async()=>{
+ const f=fixture();f.e.restoreHealth({global:null,holds:[hold('sub1')]});
+ f.e.folderCache.set('inbox',{byRule:new Map([['r1',{scanned:true}]])});let asked=0;f.e.hooks.healed=n=>{asked=n;};
+ assert.equal(await f.e.healHolds(),1);assert.equal(asked,1);assert.equal(f.e.folderCache.size,0,'inkorgen läses om');
+});

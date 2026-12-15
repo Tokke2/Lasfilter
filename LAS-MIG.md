@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.76
+
+- **När en spärr hävs startar ett svep direkt.** Mejl som kom in medan målmappen var spärrad, till exempel Fortnox-fakturor i inkorgen, flyttas då med en gång i stället för vid nästa timsvep. Under viloperioden väntar svepet tills vilan är slut.
+
 ## Nyheter i 1.0.75
 
 - **Spärrade mappar läks av sig själva.** En spärrad mapp provas igen efter 2, 10, 30 och 60 minuter och sedan var 3:e timme. Den kontrolleras på samma sätt som före en flytt. Svarar den hävs spärren och mejlen flyttas dit igen. Svarar den inte ligger spärren kvar.

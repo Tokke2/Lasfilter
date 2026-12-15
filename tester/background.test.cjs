@@ -2573,3 +2573,8 @@ test('1.0.75: pulsen provar spärrarna en gång i minuten',async()=>{
  app.cacheTickAt=0;app.pulseBody();app.pulseBody();
  assert.equal(calls,1);
 });
+test('1.0.76: hävd spärr startar ett svep',async()=>{
+ const {app,tick}=await loadBackground();let sweeps=0;app.autoSweep=async()=>{sweeps++;return {};};
+ app.afterHeal(2);tick.advance(1500);await tick.flush(5);
+ assert.equal(sweeps,1);assert(app.logs.some(l=>/sparrar havda: 2 - svep startas/.test(l.data?.detail||'')));
+});

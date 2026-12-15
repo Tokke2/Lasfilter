@@ -1387,6 +1387,12 @@ App.readAfter=({targetFolderId='',sourceFolderId='',headerMessageId='',date=NaN}
   }finally{App.openingWindow=false;}
  })().finally(()=>{App.afterOpening--;App.kick();});
 };
+/* 1.0.76: en spärr hävdes – svep direkt (inte under viloperioden; autoSweep
+   hoppar själv över då och svepvakten tar det när vilan är slut). */
+App.afterHeal=count=>{
+ App.log('debug',0,'sparrar havda: '+count+' - svep startas sa att mejl som vantat flyttas nu');
+ setTimeout(()=>App.autoSweep().catch(()=>{}),1000);
+};
 /* 1.0.74: ett öppet mejl som ska flyttas. Egna flikar och fönster markeras och
    stängs; i en mejlflik släpps markeringen (fliken kan inte stängas). Svarar
    någon flik inte, eller syns mejlet inte i någon flik, görs ingenting och
@@ -1963,7 +1969,7 @@ App.ready=(async()=>{
  if(['auto',...SEASONS].includes(p.season))App.prefs.season=p.season;
  App.applySeasonIcon();
  App.engine=new LasEngine(B,cfg,{persist:App.persistWork,persistHealth:App.persistHealth,log:App.log,change:App.changed,kick:App.kick,debug:t=>{if(App.engine.config.verbose||App.engine.config.fileLog)App.log('debug',0,t);},displayOk:()=>App.resolveErrorKind('display_error'),
-  notify:App.openUnread,beforeMove:App.beforeMove,readAfter:App.readAfter,afterBusy:App.readAfterBusy,windowOpen:App.windowOpen,releaseShown:App.releaseShown,reopenShown:App.reopenShown,ruleDone:App.recordSweep});
+  notify:App.openUnread,beforeMove:App.beforeMove,readAfter:App.readAfter,afterBusy:App.readAfterBusy,windowOpen:App.windowOpen,releaseShown:App.releaseShown,reopenShown:App.reopenShown,healed:App.afterHeal,ruleDone:App.recordSweep});
  try{App.engine.restoreHealth?.(data.health);}catch{fault='invalid_storage';}
  App.engine.trialRestore?.(data.trial);
  App.learned=App.cleanLearned(data.learned);

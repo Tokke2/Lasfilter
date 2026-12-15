@@ -230,6 +230,11 @@ const I18N={
   logViewHelp:"Inga mejltexter. Loggen kan innehålla regelnamn och domäner; granska den innan du delar den.",
   logViewErrors:"Fellogg",
   logViewTech:"Teknisk logg",
+  logViewAll:"Alla loggar",
+  copyAllLogsBtn:"Kopiera alla loggar",
+  copyAllLogsTitle:"Kopierar felrapport, fellogg och teknisk logg i ett svep – klistra in i chatten vid felsökning.",
+  copyAllLogsDone:"Alla loggar är kopierade ({kb} kB). Klistra in dem i chatten.",
+  copyAllLogsManual:"Kopiering nekades. Texten är markerad – tryck Ctrl+C (Mac: ⌘C).",
   logViewCopy:"Kopiera",
   logViewSave:"Spara som…",
   logViewRefresh:"Uppdatera",
@@ -1195,6 +1200,11 @@ const I18N={
   logViewHelp:"No message text. The log may contain rule names and domains; review it before sharing.",
   logViewErrors:"Error log",
   logViewTech:"Technical log",
+  logViewAll:"All logs",
+  copyAllLogsBtn:"Copy all logs",
+  copyAllLogsTitle:"Copies the error report, error log and technical log in one go – paste into the chat when troubleshooting.",
+  copyAllLogsDone:"All logs are copied ({kb} kB). Paste them into the chat.",
+  copyAllLogsManual:"Copying was denied. The text is selected – press Ctrl+C (Mac: ⌘C).",
   logViewCopy:"Copy",
   logViewSave:"Save as…",
   logViewRefresh:"Refresh",
@@ -4231,8 +4241,8 @@ async function saveLogCopy(kind){
  if(DEMO){toast(T('saveLogAsDemo'));return;}
  savingLogAs=true;for(const id of logSaveButtons)$(id).disabled=true;
  try{
-  const text=await rpc(kind==='errors'?'exportErrorLog':'exportTextLog');
-  const name=kind==='errors'?'sortbro-fellogg':'sortbro-tekniklogg';
+  const text=await rpc(kind==='errors'?'exportErrorLog':kind==='all'?'exportAllLogs':'exportTextLog');
+  const name=kind==='errors'?'sortbro-fellogg':kind==='all'?'sortbro-alla-loggar':'sortbro-tekniklogg';
   const accepted=await saveLogTextAs(text,paths().logs+name+'-'+new Date().toISOString().slice(0,10)+'.txt');
   toast(T(accepted?'saveLogAsStarted':'saveLogAsCancelled'));
  }finally{savingLogAs=false;for(const id of logSaveButtons)$(id).disabled=false;}
@@ -4297,10 +4307,10 @@ let logView={kind:'errors',focus:null,loading:false};
 async function loadLogView(){
  if(logView.loading)return;
  logView.loading=true;const field=$('logViewText');
- for(const [id,kind] of [['logViewErrors','errors'],['logViewTech','technical']])$(id).setAttribute('aria-pressed',String(logView.kind===kind));
+ for(const [id,kind] of [['logViewErrors','errors'],['logViewTech','technical'],['logViewAll','all']])$(id).setAttribute('aria-pressed',String(logView.kind===kind));
  field.value='';$('logViewStatus').textContent=T('logViewLoading');
  try{
-  const text=await rpc(logView.kind==='errors'?'exportErrorLog':logView.kind==='report'?'exportReport':'exportTextLog');
+  const text=await rpc(logView.kind==='errors'?'exportErrorLog':logView.kind==='report'?'exportReport':logView.kind==='all'?'exportAllLogs':'exportTextLog');
   if($('logModal').hidden)return;
   field.value=String(text??'');field.scrollTop=0;
   $('logViewStatus').textContent=T('logViewUpdated').replace('{time}',new Date().toLocaleTimeString(state?.prefs?.lang==='en'?'en-GB':'sv-SE'));
@@ -4311,7 +4321,7 @@ function openLogView(kind='errors'){
  if(!$('logModal').hidden||document.querySelector('.shell').inert)return false;
  logView.kind=kind;logView.focus=document.activeElement;
  document.querySelector('.shell').inert=true;$('logModal').hidden=false;
- $('logViewClose').focus();loadLogView();return true;
+ $('logViewClose').focus();logView.loaded=loadLogView();return true;
 }
 function closeLogView(){
  if($('logModal').hidden)return;
@@ -4323,7 +4333,26 @@ function closeLogView(){
 for(const id of ['openLog','openLogActivity','openLogSettings'])handle(id,'click',()=>openLogView('errors'));
 handle('logViewErrors','click',()=>{logView.kind='errors';loadLogView();});
 handle('logViewTech','click',()=>{logView.kind='technical';loadLogView();});
+handle('logViewAll','click',()=>{logView.kind='all';loadLogView();});
 handle('logViewRefresh','click',loadLogView);
+/* 1.0.70: Kopiera alla loggar – ett klick ger felrapport, fellogg och teknisk
+   logg i urklipp. Nekas urklipp öppnas texten markerad i loggfönstret. */
+let copyingAll=false;
+async function copyAllLogs(){
+ if(copyingAll)return;copyingAll=true;
+ const buttons=['copyAllLogs','copyAllLogsActivity'].map(id=>$(id)).filter(Boolean);for(const b of buttons)b.disabled=true;
+ try{
+  const text=(DEMO?T('copyErrorsDemo')+'\r\n\r\n':'')+await rpc('exportAllLogs');
+  if(await writeErrorClipboard(text))toast(T('copyAllLogsDone').replace('{kb}',String(Math.max(1,Math.round(new Blob([text]).size/1024)))));
+  else if(openLogView('all')){
+   await logView.loaded;const field=$('logViewText');
+   if(field.value){field.focus();field.select();field.scrollTop=0;}
+   toast(T('copyAllLogsManual'));
+  }
+ }catch(e){alertError(e);}
+ finally{copyingAll=false;for(const b of buttons)b.disabled=false;}
+}
+for(const id of ['copyAllLogs','copyAllLogsActivity'])if($(id))handle(id,'click',copyAllLogs);
 handle('logViewSave','click',()=>saveLogCopy(logView.kind));
 handle('logViewCopy','click',async()=>{
  const field=$('logViewText');if(!field.value)return;

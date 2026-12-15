@@ -6,6 +6,10 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.70
+
+- **Kopiera alla loggar:** en knapp på översikten och under Aktivitet kopierar felrapport, fellogg och hela tekniska loggen i ett klick. Nekas urklipp visas texten markerad i loggfönstret (fliken *Alla loggar*).
+
 ## Nyheter i 1.0.69
 
 - **Koppla avsändaren till regel:** högerklicka på ett mejl → *SortBro: Koppla avsändaren till regel* → välj regel. Från-adressen läggs till som ett ELLER-villkor direkt, och en bock visar regler som redan har adressen. *Fler val…* öppnar den vanliga dialogen.

@@ -120,6 +120,14 @@ App.reportText=async(now=Date.now())=>{
  }
  return lines.join('\r\n')+'\r\n';
 };
+/* 1.0.70: allt i ett – felrapport, samlad fellogg och hela tekniska loggen –
+   för en knapp "Kopiera alla loggar". Samma innehåll som de enskilda loggarna,
+   ingen mejltext. */
+App.allLogsText=async(now=Date.now())=>{
+ const bar='='.repeat(60);
+ return ['SORTBRO – ALLA LOGGAR','Skapad: '+new Date(now).toISOString(),'Delar: 1 felrapport, 2 fellogg, 3 teknisk logg','',
+  bar,'1/3',bar,await App.reportText(now),bar,'2/3',bar,App.errorLogText(),bar,'3/3',bar,App.technicalLogText()].join('\r\n');
+};
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
    åtgärd lyckas tar resolveErrorKind bort just den sortens post automatiskt. */
@@ -1717,6 +1725,7 @@ App.handle=async msg=>{
    App.engine.retryDisplay();App.kick();return App.snapshot();
   });
   case 'exportReport':return App.reportText();
+  case 'exportAllLogs':return App.allLogsText();
   case 'retryDisplay':return App.write(async()=>{
    App.engine.retryDisplay();App.kick();return App.snapshot();
   });

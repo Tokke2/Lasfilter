@@ -2449,3 +2449,17 @@ test('1.0.69: snabbval på en regel där det inte går öppnar den vanliga dialo
  await assert.rejects(app.linkSender({selectedMessages:{messages:[{id:1,author:'n@example.se'}]}},'sender-rule'),e=>e.code==='sender_and');
  assert.equal(JSON.stringify(engine.config),before,'ingenting sparat');
 });
+
+test('1.0.70: Kopiera alla loggar ger felrapport, fellogg och hela tekniska loggen i en text',async()=>{
+ const {app,api}=await loadBackground();stuckEngine(app);
+ api.runtime.getPlatformInfo=async()=>({os:'win',arch:'x86-64'});
+ const now=Date.now();
+ app.logs=[C.event('debug',0,now-5*3600000,'gammal rad'),C.event('debug',0,now-60000,'ny rad')];
+ app.log('error',0,'motor_stoppad code=move_error');
+ const text=await app.handle({type:'exportAllLogs'});
+ assert.match(text,/^SORTBRO – ALLA LOGGAR/);
+ const a=text.indexOf('SORTBRO – FELRAPPORT'),b=text.indexOf('SORTBRO – SAMLAD FELLOGG'),c=text.indexOf('SORTBRO – TEKNISK APPLOGG');
+ assert(a>0&&b>a&&c>b,'alla tre delarna i ordning');
+ assert.match(text.slice(c),/gammal rad/,'den tekniska delen har hela loggen, inte bara två timmar');
+ assert.match(text.slice(b,c),/move_error/,'felloggen är med');
+});

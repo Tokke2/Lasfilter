@@ -64,7 +64,14 @@ jobs:
         run: |
           set -e
           if [ -z "$SORTBRO_SIGNING_KEY" ]; then
-            echo "::error::hemligheten SORTBRO_SIGNING_KEY saknas – inget publiceras"; exit 1
+            # Utan hemlighet måste ship.sh ha signerat lokalt. Platshållaren godtas aldrig.
+            if [ "$(tr -d '\r\n' < SortBro-Thunderbird.xpi.sig)" = SIGNERAS-AV-GITHUB ]; then
+              echo "::error::hemligheten SORTBRO_SIGNING_KEY saknas och filen är inte signerad – inget publiceras"; exit 1
+            fi
+            echo "ingen hemlighet – den medskickade signaturen kontrolleras"
+            base64 -d SortBro-Thunderbird.xpi.sig > "$RUNNER_TEMP/sortbro.sig"
+            openssl dgst -sha256 -verify tools/signing/sortbro-release.pub.pem -signature "$RUNNER_TEMP/sortbro.sig" SortBro-Thunderbird.xpi
+            exit 0
           fi
           umask 077
           key="$RUNNER_TEMP/sortbro.key"

@@ -6,10 +6,12 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
-## Nyheter i 1.0.79
+## Nyheter i 1.0.80
+
+1.0.79 publicerades aldrig. Allt nedan kommer med 1.0.80.
 
 - **Rättat: "Stäng fliken" kunde stoppa bevakningen.** Hann Thunderbird inte stänga fliken, till exempel mitt i ett stort svep, stoppades hela SortBro med "internal_error". Nu får du ett lugnt besked och bevakningen fortsätter. Samma skydd gäller alla knappar som bara visar eller läser något.
-- **GitHub signerar nu uppdateringen.** Använder du `Uppdatera-SortBro.bat`: ladda ner den nya en sista gång från releasesidan. Thunderbirds egen uppdatering påverkas inte.
+- **Ny signeringsnyckel.** Använder du `Uppdatera-SortBro.bat`: ladda ner den nya en gång från releasesidan. Thunderbirds egen uppdatering påverkas inte.
 - **Loggverktygen har fått en egen rad.** De nio knapparna under **Teknisk aktivitet** låg tidigare utspridda i rubrikraden och kunde dela upp sig olika beroende på fönsterbredd. Nu bildar de en jämn verktygsrad under rubriken, med gruppetiketten "Loggverktyg" för skärmläsare.
 - **Jämna förslagskolumner.** Inkorgens avsändare och ämnesord ligger i ett rutnät med etiketten ovanför, så att domäner och ord kan jämföras lodrätt. På telefon blir det en kolumn.
 - **Läsbara radlängder.** Loggens förklaringar hålls inom en bekväm radlängd i stället för att spänna över hela kortet.

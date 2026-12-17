@@ -122,7 +122,8 @@ test('1.0.79: arbetsflödet signerar före testerna och lämnar aldrig nyckeln k
  assert(sign>0&&sign<tests,'signeringen kommer före testerna');
  const step=wf.slice(sign,tests);
  assert.match(step,/secrets\.SORTBRO_SIGNING_KEY/);
- assert.match(step,/::error::hemligheten SORTBRO_SIGNING_KEY saknas/,'saknad hemlighet stoppar releasen');
+ assert.match(step,/::error::hemligheten SORTBRO_SIGNING_KEY saknas och filen är inte signerad/,'saknad hemlighet plus platshållare stoppar releasen');
+ assert.match(step,/= SIGNERAS-AV-GITHUB \]; then/,'platshållaren godtas aldrig');
  assert.match(step,/openssl pkey -in "\$key" -pubout/,'nyckeln måste höra till den publika nyckeln');
  assert.match(step,/rm -f "\$key"/,'nyckelfilen tas bort');
  assert.match(step,/openssl dgst -sha256 -verify tools\/signing\/sortbro-release\.pub\.pem/,'signaturen verifieras');

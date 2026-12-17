@@ -85,17 +85,24 @@ open(p, 'w', encoding='utf-8').write(json.dumps(d, ensure_ascii=False, indent=2)
 print('sha256', h)
 PY
 
-# 1.0.71: signatur. Den privata nyckeln ligger bara i .signing/ (gitignorerad,
-# aldrig på GitHub). Uppdatera-SortBro.bat har den publika delen inbyggd och
+# 1.0.71: signatur. Uppdatera-SortBro.bat har den publika nyckeln inbyggd och
 # installerar inget som inte är signerat med den.
-KEY=${SORTBRO_SIGNING_KEY:-.signing/sortbro-release.key}
+# 1.0.79: den privata nyckeln är en hemlighet i GitHub (SORTBRO_SIGNING_KEY) och
+# arbetsflödet signerar. Finns en lokal kopia i .signing/ signeras här också
+# (samma signatur – RSA PKCS#1 v1.5 är deterministisk); annars skrivs en
+# platshållare som arbetsflödet MÅSTE ersätta, annars publiceras inget.
+KEY=.signing/sortbro-release.key
 PUB=tools/signing/sortbro-release.pub.pem
-[ -f "$KEY" ] || die "signeringsnyckeln saknas ($KEY) – se AGENTS.md, Signerade uppdateringar"
-[ "$(openssl pkey -in "$KEY" -pubout 2>/dev/null)" = "$(cat "$PUB")" ] || die "signeringsnyckeln hör inte till $PUB"
-openssl dgst -sha256 -sign "$KEY" -out /tmp/sortbro.sig SortBro-Thunderbird.xpi
-base64 -w0 /tmp/sortbro.sig > SortBro-Thunderbird.xpi.sig; echo >> SortBro-Thunderbird.xpi.sig
-openssl dgst -sha256 -verify "$PUB" -signature /tmp/sortbro.sig SortBro-Thunderbird.xpi >/dev/null || die "signaturen gick inte att verifiera"
-echo "signerad med $(basename "$PUB")"
+if [ -f "$KEY" ]; then
+ [ "$(openssl pkey -in "$KEY" -pubout 2>/dev/null)" = "$(cat "$PUB")" ] || die "signeringsnyckeln hör inte till $PUB"
+ openssl dgst -sha256 -sign "$KEY" -out /tmp/sortbro.sig SortBro-Thunderbird.xpi
+ base64 -w0 /tmp/sortbro.sig > SortBro-Thunderbird.xpi.sig; echo >> SortBro-Thunderbird.xpi.sig
+ openssl dgst -sha256 -verify "$PUB" -signature /tmp/sortbro.sig SortBro-Thunderbird.xpi >/dev/null || die "signaturen gick inte att verifiera"
+ echo "signerad lokalt med $(basename "$PUB")"
+else
+ echo SIGNERAS-AV-GITHUB > SortBro-Thunderbird.xpi.sig
+ echo "ingen lokal nyckel – GitHub signerar (hemligheten SORTBRO_SIGNING_KEY)"
+fi
 
 say "4/7 · kontrollerar paketet"
 rm -rf /tmp/sortbro-check && mkdir /tmp/sortbro-check

@@ -9,6 +9,7 @@ Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thu
 ## Nyheter i 1.0.79
 
 - **Rättat: "Stäng fliken" kunde stoppa bevakningen.** Hann Thunderbird inte stänga fliken, till exempel mitt i ett stort svep, stoppades hela SortBro med "internal_error". Nu får du ett lugnt besked och bevakningen fortsätter. Samma skydd gäller alla knappar som bara visar eller läser något.
+- **GitHub signerar nu uppdateringen.** Använder du `Uppdatera-SortBro.bat`: ladda ner den nya en sista gång från releasesidan. Thunderbirds egen uppdatering påverkas inte.
 - **Loggverktygen har fått en egen rad.** De nio knapparna under **Teknisk aktivitet** låg tidigare utspridda i rubrikraden och kunde dela upp sig olika beroende på fönsterbredd. Nu bildar de en jämn verktygsrad under rubriken, med gruppetiketten "Loggverktyg" för skärmläsare.
 - **Jämna förslagskolumner.** Inkorgens avsändare och ämnesord ligger i ett rutnät med etiketten ovanför, så att domäner och ord kan jämföras lodrätt. På telefon blir det en kolumn.
 - **Läsbara radlängder.** Loggens förklaringar hålls inom en bekväm radlängd i stället för att spänna över hela kortet.

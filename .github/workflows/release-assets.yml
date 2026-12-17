@@ -55,6 +55,28 @@ jobs:
             echo "::error::taggen $GITHUB_REF_NAME stämmer inte med manifestets version $version"; exit 1
           fi
 
+      # 1.0.79: den privata nyckeln finns bara som hemlighet i GitHub. Den skrivs
+      # till en tillfällig fil som bara jobbet kan läsa, används och tas bort.
+      # RSA PKCS#1 v1.5 är deterministisk: samma nyckel och fil ger samma signatur.
+      - name: Signera XPI:n
+        env:
+          SORTBRO_SIGNING_KEY: ${{ secrets.SORTBRO_SIGNING_KEY }}
+        run: |
+          set -e
+          if [ -z "$SORTBRO_SIGNING_KEY" ]; then
+            echo "::error::hemligheten SORTBRO_SIGNING_KEY saknas – inget publiceras"; exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/sortbro.key"
+          printf '%s\n' "$SORTBRO_SIGNING_KEY" | tr -d '\r' > "$key"
+          if [ "$(openssl pkey -in "$key" -pubout 2>/dev/null)" != "$(cat tools/signing/sortbro-release.pub.pem)" ]; then
+            rm -f "$key"; echo "::error::hemligheten hör inte till tools/signing/sortbro-release.pub.pem"; exit 1
+          fi
+          openssl dgst -sha256 -sign "$key" -out "$RUNNER_TEMP/sortbro.sig" SortBro-Thunderbird.xpi
+          rm -f "$key"
+          base64 -w0 "$RUNNER_TEMP/sortbro.sig" > SortBro-Thunderbird.xpi.sig; echo >> SortBro-Thunderbird.xpi.sig
+          openssl dgst -sha256 -verify tools/signing/sortbro-release.pub.pem -signature "$RUNNER_TEMP/sortbro.sig" SortBro-Thunderbird.xpi
+
       - name: Kör tester före publicering
         run: |
           npm ci --prefix tester --ignore-scripts

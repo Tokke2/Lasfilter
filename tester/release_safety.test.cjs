@@ -92,6 +92,11 @@ test('1.0.71: XPI:n är signerad och skriptets inbyggda nyckel verifierar signat
  const pem=fs.readFileSync(path.join(ROOT,'tools','signing','sortbro-release.pub.pem'),'utf8');
  assert.equal(key.export({type:'spki',format:'pem'}).trim(),pem.trim(),'samma nyckel som i tools/signing');
  const xpi=fs.readFileSync(path.join(ROOT,'SortBro-Thunderbird.xpi'));
+ /* 1.0.79: GitHub signerar. Lokalt utan nyckel står en platshållare här;
+    i arbetsflödet är den redan ersatt och måste verifieras på riktigt. */
+ if(fs.readFileSync(path.join(ROOT,'SortBro-Thunderbird.xpi.sig'),'ascii').trim()==='SIGNERAS-AV-GITHUB'){
+  assert.notEqual(process.env.GITHUB_ACTIONS,'true','arbetsflödet publicerar aldrig en osignerad fil');return;
+ }
  const sig=Buffer.from(fs.readFileSync(path.join(ROOT,'SortBro-Thunderbird.xpi.sig'),'ascii').trim(),'base64');
  assert(crypto.verify('sha256',xpi,{key,padding:crypto.constants.RSA_PKCS1_PADDING},sig),'signaturen stämmer');
  const bad=Buffer.from(xpi);bad[bad.length-1]^=1;
@@ -108,4 +113,20 @@ test('1.0.71: skriptet byter aldrig fil när signaturen inte stämmer',()=>{
  assert.doesNotMatch(label.slice(0,400),/Copy-Item|Move-Item/);
  const ignore=fs.readFileSync(path.join(ROOT,'.gitignore'),'utf8');assert.match(ignore,/^\.signing\/$/m,'privata nyckeln är gitignorerad');
  for(const f of fs.readdirSync(path.join(ROOT,'tools','signing')))assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'tools','signing',f),'utf8'),/PRIVATE KEY/,'ingen privat nyckel i repot');
+});
+
+/* 1.0.79: signeringen sker i GitHub med hemligheten SORTBRO_SIGNING_KEY. */
+test('1.0.79: arbetsflödet signerar före testerna och lämnar aldrig nyckeln kvar',()=>{
+ const wf=fs.readFileSync(path.join(ROOT,'.github','workflows','release-assets.yml'),'utf8');
+ const sign=wf.indexOf('name: Signera XPI:n'),tests=wf.indexOf('name: Kör tester före publicering');
+ assert(sign>0&&sign<tests,'signeringen kommer före testerna');
+ const step=wf.slice(sign,tests);
+ assert.match(step,/secrets\.SORTBRO_SIGNING_KEY/);
+ assert.match(step,/::error::hemligheten SORTBRO_SIGNING_KEY saknas/,'saknad hemlighet stoppar releasen');
+ assert.match(step,/openssl pkey -in "\$key" -pubout/,'nyckeln måste höra till den publika nyckeln');
+ assert.match(step,/rm -f "\$key"/,'nyckelfilen tas bort');
+ assert.match(step,/openssl dgst -sha256 -verify tools\/signing\/sortbro-release\.pub\.pem/,'signaturen verifieras');
+ assert.doesNotMatch(step,/echo "\$SORTBRO_SIGNING_KEY"|cat "\$key"/,'nyckeln skrivs aldrig ut');
+ const ship=fs.readFileSync(path.join(ROOT,'tools','ship.sh'),'utf8');
+ assert.match(ship,/echo SIGNERAS-AV-GITHUB > SortBro-Thunderbird\.xpi\.sig/);
 });

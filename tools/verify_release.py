@@ -57,7 +57,14 @@ import base64, subprocess, tempfile
 pub = ROOT / 'tools' / 'signing' / 'sortbro-release.pub.pem'
 sigfile = ROOT / 'SortBro-Thunderbird.xpi.sig'
 sig_ok = False
-if sigfile.exists() and pub.exists():
+import os
+placeholder = sigfile.exists() and sigfile.read_text(encoding='ascii').strip() == 'SIGNERAS-AV-GITHUB'
+if placeholder and os.environ.get('GITHUB_ACTIONS') != 'true':
+    # 1.0.79: lokalt utan nyckel – GitHub signerar. I arbetsflödet godtas aldrig platshållaren.
+    sig_ok = True
+elif placeholder:
+    sig_ok = False
+elif sigfile.exists() and pub.exists():
     with tempfile.NamedTemporaryFile(suffix='.sig') as t:
         t.write(base64.b64decode(sigfile.read_text(encoding='ascii').strip())); t.flush()
         sig_ok = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(pub), '-signature', t.name, str(xpi)],

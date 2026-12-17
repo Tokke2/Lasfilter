@@ -4044,3 +4044,10 @@ th[aria-sort="descending"] .log-sort-mark {
 .tabbed-workspace .quick-chip-title {
   min-width: 0;
 }
+
+/* 1.0.81: svepets förlopp, årsräknaren och semesterraden. */
+.sweep-progress{flex-wrap:wrap;align-items:center}
+.sweep-bar{flex:1 1 120px;min-width:80px;max-width:260px;height:.6rem;accent-color:#1E9E74}
+.year-moved{margin:.4rem 0 1rem;font-weight:600}
+.vacation-times{align-items:end;flex-wrap:wrap}
+.vacation-times .button{align-self:end}

@@ -325,25 +325,60 @@ function validatePair(source,target,sourceCaps,targetCaps){
 const RULE_WAIT_MINUTES=[1,3,5,10,30];
 /* Viloperiod (1.0.64): vardagar 20:00–08:30 och hela helgen vilar alla regler.
    Tider är lokala, "HH:MM". */
-const REST_DEFAULT={restOn:true,restFrom:'20:00',restTo:'08:30',restWeekend:true};
+/* 1.0.81: röda dagar (restHolidays, på som standard) och semester
+   (vacationFrom/vacationTo, "ÅÅÅÅ-MM-DD", tomt = av). */
+const REST_DEFAULT={restOn:true,restFrom:'20:00',restTo:'08:30',restWeekend:true,restHolidays:true,vacationFrom:'',vacationTo:''};
 const HHMM=/^([01]\d|2[0-3]):([0-5]\d)$/;
+const YMD=/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 function restMinutes(text){const m=HHMM.exec(String(text||''));return m?Number(m[1])*60+Number(m[2]):null;}
-/* Vilar regelerna just nu, och till när? until = lokal tid då vilan slutar. */
+function dayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function validDay(text){const m=YMD.exec(String(text||''));if(!m)return false;const d=new Date(+m[1],+m[2]-1,+m[3]);return dayKey(d)===text;}
+/* Påskdagen (gregoriansk, anonym algoritm). */
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return new Date(y,Math.floor(n/31)-1,n%31+1);}
+/* Svenska röda dagar plus de aftnar som nästan alla är lediga. */
+function holidaySE(date){
+ const d=new Date(date),y=d.getFullYear(),key=dayKey(d),md=key.slice(5);
+ const fixed={'01-01':'Nyårsdagen','01-06':'Trettondedag jul','05-01':'Första maj','06-06':'Nationaldagen','12-24':'Julafton','12-25':'Juldagen','12-26':'Annandag jul','12-31':'Nyårsafton'};
+ if(fixed[md])return fixed[md];
+ const e=easter(y),rel=(n,name)=>dayKey(new Date(y,e.getMonth(),e.getDate()+n))===key?name:'';
+ const r=rel(-2,'Långfredagen')||rel(-1,'Påskafton')||rel(0,'Påskdagen')||rel(1,'Annandag påsk')||rel(39,'Kristi himmelsfärdsdag')||rel(49,'Pingstdagen');
+ if(r)return r;
+ const mo=d.getMonth(),da=d.getDate(),wd=d.getDay();
+ if(mo===5&&wd===5&&da>=19&&da<=25)return 'Midsommarafton';
+ if(mo===5&&wd===6&&da>=20&&da<=26)return 'Midsommardagen';
+ if(wd===6&&((mo===9&&da===31)||(mo===10&&da<=6)))return 'Alla helgons dag';
+ return '';
+}
+function validRest(rest){
+ if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||typeof rest.restHolidays!=='boolean'||restMinutes(rest.restFrom)===null||restMinutes(rest.restTo)===null)return false;
+ const a=rest.vacationFrom,b=rest.vacationTo;
+ if(a===''&&b==='')return true;
+ if(!validDay(a)||!validDay(b)||a>b)return false;
+ /* Högst ett år, så att ett felskrivet årtal inte stänger av SortBro i åratal. */
+ const [y1,m1,d1]=a.split('-').map(Number),[y2,m2,d2]=b.split('-').map(Number);
+ return (new Date(y2,m2-1,d2)-new Date(y1,m1-1,d1))/86400000<=366;
+}
+/* Vilar regelerna just nu, och till när? until = lokal tid då vilan slutar.
+   Semester gäller även när den vanliga viloperioden är avstängd. */
 function restState(cfg,nowMs){
  const c={...REST_DEFAULT,...(cfg||{})};
- if(c.restOn!==true)return {resting:false,until:0};
  const from=restMinutes(c.restFrom),to=restMinutes(c.restTo);
- if(from===null||to===null)return {resting:false,until:0};
- const weekend=d=>c.restWeekend===true&&(d.getDay()===0||d.getDay()===6);
- const night=d=>{const t=d.getHours()*60+d.getMinutes();return from===to?false:from>to?(t>=from||t<to):(t>=from&&t<to);};
+ const on=c.restOn===true&&from!==null&&to!==null;
+ const vacOn=validDay(c.vacationFrom)&&validDay(c.vacationTo)&&c.vacationFrom<=c.vacationTo;
+ const vacation=d=>{if(!vacOn)return false;const k=dayKey(d);return k>=c.vacationFrom&&k<=c.vacationTo;};
+ const weekend=d=>on&&c.restWeekend===true&&(d.getDay()===0||d.getDay()===6);
+ const holiday=d=>on&&c.restHolidays===true&&!!holidaySE(d);
+ const night=d=>{if(!on)return false;const t=d.getHours()*60+d.getMinutes();return from===to?false:from>to?(t>=from||t<to):(t>=from&&t<to);};
  const at=(d,mins)=>{const x=new Date(d);x.setHours(Math.floor(mins/60),mins%60,0,0);return x;};
- const resting=d=>weekend(d)||night(d);
+ const resting=d=>vacation(d)||weekend(d)||holiday(d)||night(d);
  const now=new Date(nowMs);
  if(!resting(now))return {resting:false,until:0};
- /* Nästa sluttid (to) som inte ligger i en helg. */
- let end=at(now,to);if(end.getTime()<=nowMs)end=at(new Date(end.getTime()+26*3600000),to);
- for(let i=0;i<8&&resting(new Date(end.getTime()));i++)end=at(new Date(end.getTime()+26*3600000),to);
- return {resting:true,until:end.getTime()};
+ /* Nästa sluttid som inte ligger i en vilodag. Utan viloperiod slutar en semester vid midnatt. */
+ const endMins=on?to:0;
+ let end=at(now,endMins);if(end.getTime()<=nowMs)end=at(new Date(end.getTime()+26*3600000),endMins);
+ for(let i=0;i<400&&resting(new Date(end.getTime()));i++)end=at(new Date(end.getTime()+26*3600000),endMins);
+ const reason=vacation(now)?'vacation':holiday(now)?'holiday':weekend(now)?'weekend':'night';
+ return {resting:true,until:end.getTime(),reason,holiday:reason==='holiday'?holidaySE(now):''};
 }
 function defaults(){return {schema:1,revision:0,rulesVersion:0,paused:false,dryRun:true,moveMode:'read',hourly:true,sweepMinutes:60,newInboxDirect:true,openWindow:true,verbose:true,fileLog:true,autoBackup:true,autoClear:true,reopenShown:true,ruleWaitMinutes:1,...REST_DEFAULT,rules:[]};}
 function config(raw){
@@ -367,7 +402,7 @@ function config(raw){
  const ruleWaitMinutes=raw.ruleWaitMinutes===undefined?1:raw.ruleWaitMinutes;if(!RULE_WAIT_MINUTES.includes(ruleWaitMinutes))fail('bad_schema');
  /* Viloperiod (1.0.64). Äldre konfigurationer saknar fälten och får standard. */
  const rest={};for(const k of Object.keys(REST_DEFAULT))rest[k]=raw[k]===undefined?REST_DEFAULT[k]:raw[k];
- if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||restMinutes(rest.restFrom)===null||restMinutes(rest.restTo)===null)fail('bad_schema');
+ if(!validRest(rest))fail('bad_schema');
  return {schema:1,revision:raw.revision,rulesVersion:raw.rulesVersion,paused:raw.paused,dryRun:raw.dryRun,moveMode:raw.moveMode,hourly:raw.hourly,sweepMinutes,newInboxDirect,openWindow:raw.openWindow,verbose:raw.verbose,fileLog,autoBackup,autoClear,reopenShown,ruleWaitMinutes,...rest,rules:validateRules(raw.rules)};
 }
 
@@ -676,7 +711,7 @@ function readerPauseState(until=0,now=Date.now()){
  if(!Number.isSafeInteger(until)||until< -1)fail('bad_request');
  return {until,paused:until===-1||until>now};
 }
-const api={RULE_WAIT_MINUTES,REST_DEFAULT,restState,restMinutes,accountIds,readerPauseDeadline,readerPauseState,senderCondition,addSenderCondition,ruleMatchesSearch,cleanErrorLogs,errorLogText,LIMITS,SEASONS,FIELD_OPS,RuleError,fail,norm,domain,email,validateRule,validateRules,match,firstMatch,targetFor,usableFolder,validatePair,defaults,config,fingerprint,event,cleanLogs,seasonOf,shouldOpenWindow,trialActive,trialDaysLeft,suggestFrom,suggestWords,choiceSummary,countHits,looksLikeEmail,looksLikeDomain,importedCondition,parseImportList,mergeConditions,inboxHints,choiceCondition,choiceRule,ruleFromChoice,countMatches,yearOf,yearFolderName,yearNameOf,conflicts,conditionsPossible,textSetPossible,datePossible,sourcesOverlap,rulesCanCollide,
+const api={RULE_WAIT_MINUTES,REST_DEFAULT,restState,restMinutes,holidaySE,validRest,validDay,dayKey,accountIds,readerPauseDeadline,readerPauseState,senderCondition,addSenderCondition,ruleMatchesSearch,cleanErrorLogs,errorLogText,LIMITS,SEASONS,FIELD_OPS,RuleError,fail,norm,domain,email,validateRule,validateRules,match,firstMatch,targetFor,usableFolder,validatePair,defaults,config,fingerprint,event,cleanLogs,seasonOf,shouldOpenWindow,trialActive,trialDaysLeft,suggestFrom,suggestWords,choiceSummary,countHits,looksLikeEmail,looksLikeDomain,importedCondition,parseImportList,mergeConditions,inboxHints,choiceCondition,choiceRule,ruleFromChoice,countMatches,yearOf,yearFolderName,yearNameOf,conflicts,conditionsPossible,textSetPossible,datePossible,sourcesOverlap,rulesCanCollide,
 whyHere,explainRule,conditionText,blockReason,pseudoCondition};
 root.LasCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

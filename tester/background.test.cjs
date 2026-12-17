@@ -336,7 +336,7 @@ test('ett försenat svep tas igen direkt vid start i stället för att vänta en
  await tick.flush(20);
  assert.ok(calls.length>=1,'starten sveper direkt när förra svepet är gammalt');
  assert.equal(app.startSweepDone,true,'startsvepet markeras som gjort');
- assert.equal(app.logs.some(l=>/forsenat/.test(l.data?.detail||'')),true,'loggen säger varför det kördes direkt');
+ assert.equal(app.logs.some(l=>/svep vid start om 2 min .*forsenat/.test(l.data?.detail||'')),true,'loggen säger att det är försenat och väntar 2 min');
 });
 
 test('startar alltid med ett svep när bevakningen är på, även utan timersvep',async()=>{
@@ -2620,4 +2620,73 @@ test('1.0.79: oväntat fel i en visa-knapp stoppar inte motorn, men i en sparand
  assert.deepEqual(stops,['internal_error'],'okänt fel när regler sparas stoppar som förut');
  app.rpcFailed({type:'status'},new C.RuleError('storage_error'));
  assert.deepEqual(stops,['internal_error','storage_error'],'lagringsfel stoppar alltid');
+});
+
+/* 1.0.81 */
+test('1.0.81: mejlet öppnas igen vid andra försöket efter 3 s',async()=>{
+ const {app,api,tick}=await loadBackground();const date=Date.UTC(2026,11,1);let tries=0;
+ api.messages.query=async q=>q.folderId==='fin'?{messages:[{id:77,folder:{id:'fin'},headerMessageId:'h@x',date:new Date(date)}]}:{messages:[]};
+ api.messageDisplay.open=async()=>{tries++;if(tries===1)throw Error('inte än');return {id:1};};
+ assert.equal(await tick.settle(app.reopenShown({location:'tab',targetFolderId:'fin',sourceFolderId:'inbox',headerMessageId:'h@x',date})),77);
+ assert.equal(tries,2);assert(app.logs.some(l=>/provar igen om 3 s/.test(l.data?.detail||'')));
+ assert(app.logs.some(l=>/vid andra forsoket/.test(l.data?.detail||'')));assert.equal(app.logs.some(l=>l.event==='error'),false,'inget fel');
+});
+test('1.0.81: flyttmålet får en andra verifieringsrunda efter 10 s',async()=>{
+ const {app,api,tick}=await loadBackground();unreadEngine(app,{config:{...C.defaults(),dryRun:false,moveMode:'direct',rules:[{id:'r1',enabled:true,name:'Mejl',unreadAction:'read'}]}});
+ const date=Date.UTC(2026,11,1),start=tick.now();let updated=null;
+ api.messages.query=async q=>q.folderId==='fin'&&tick.now()-start>=10000?{messages:[{id:88,folder:{id:'fin'},headerMessageId:'h@x',date:new Date(date)}]}:{messages:[]};
+ api.messages.get=async id=>({id,folder:{id:'fin'},headerMessageId:'h@x',date:new Date(date)});
+ api.messages.getFull=async()=>({headers:{}});
+ api.messages.update=async(id,p)=>{updated=[id,p.read];};
+ const r=await tick.settle(app.openUnread(5,'r1','fin','h@x','inbox',date),200);
+ assert.equal(r,88);assert.deepEqual(updated,[88,true]);
+ assert(app.logs.some(l=>/kunde inte verifieras an - provar igen om 10 s/.test(l.data?.detail||'')));
+ assert.equal(app.logs.some(l=>l.event==='error'),false);
+});
+test('1.0.81: knappens färg visar läget',async()=>{
+ const {app}=await loadBackground();const e=fakeEngine(app,{restState:()=>({resting:false}),ruleState:()=>({parked:[]}),displayState:()=>({}),faultHolds:new Map()});
+ assert.equal(app.badgeState().color,'#2E7D32');assert.equal(app.badgeState().text,'✓');
+ e.pending.set(1,{});e.pending.set(2,{});assert.equal(app.badgeState().text,'2');
+ e.ruleState=()=>({parked:[{id:'r1'}]});assert.equal(app.badgeState().color,'#B7791F','väntande regel = gul');
+ e.ruleState=()=>({parked:[]});e.restState=()=>({resting:true});assert.equal(app.badgeState().text,'z');
+ e.restState=()=>({resting:false});e.config.paused=true;assert.equal(app.badgeState().color,'#B7791F');
+ e.fault='move_error';assert.equal(app.badgeState().color,'#C62828');assert.equal(app.badgeState().text,'!');
+ const set=[];app.engine=e;
+});
+test('1.0.81: fel som inte kommit tillbaka på 48 h flyttas till historiken',async()=>{
+ const {app,tick}=await loadBackground();fakeEngine(app,{faultHolds:new Map()});
+ const now=tick.now(),t=ms=>new Date(now-ms).toISOString();
+ const row=(ms,detail)=>({time:t(ms),level:'error',event:'error',data:{count:0,detail}});
+ app.errorLogs=[row(72*3600000,'flyttmal kunde inte verifieras'),row(60*3600000,'svep: mapp 12 svarade inte'),row(3600000,'svep: mapp 40 svarade inte')];
+ assert.equal(app.archiveOldErrors(now),1,'bara felet som inte kommit tillbaka');
+ assert.equal(app.errorLogs.length,2);assert.equal(app.oldErrors.length,1);assert.match(app.oldErrors[0].data.detail,/kunde inte verifieras/);
+ app.engine.fault='move_error';app.errorLogs.push(row(80*3600000,'gammalt'));assert.equal(app.archiveOldErrors(now),0,'aldrig under ett stopp');
+ app.engine.fault='';
+ const report=await tick.settle(app.reportText(now));assert.match(report,/Aldre fel \(har inte kommit tillbaka pa 48 h\)/);
+});
+test('1.0.81: felrapporten slår ihop likadana rader',async()=>{
+ const {app}=await loadBackground();
+ const rows=[];for(let i=0;i<225;i++)rows.push({time:new Date(Date.UTC(2026,11,1,10,0,i)).toISOString(),level:'info',event:'debug',data:{count:0,detail:'jobb 5 visas fortfarande i nagon flik'}});
+ rows.push({time:new Date(Date.UTC(2026,11,1,10,5)).toISOString(),level:'info',event:'moved',data:{count:1,detail:''}},{time:new Date(Date.UTC(2026,11,1,10,6)).toISOString(),level:'info',event:'moved',data:{count:1,detail:''}});
+ const lines=app.compactLines(rows);
+ assert.equal(lines.length,3,'en ihopslagen rad plus två flyttar');assert.match(lines[0],/×225 \(sista 2026-12-01T10:03:44/);
+});
+test('1.0.81: årsräknaren räknar flyttar och börjar om vid nyår',async()=>{
+ const {app,tick}=await loadBackground();
+ const now=tick.now(),y=new Date(now).getFullYear();
+ app.yearMoved=app.cleanYearMoved(null,now);assert.equal(app.yearMoved.since,now,'första året räknas från installationen');
+ app.log('moved',1);app.log('moved',1);app.log('queued',1);assert.equal(app.yearMoved.count,2);
+ const next=app.cleanYearMoved({year:y-1,count:900,since:0},now);assert.deepEqual(JSON.parse(JSON.stringify(next)),{year:y,count:0,since:0},'nytt år från 1 januari');
+ assert.equal(app.cleanYearMoved({year:y,count:-1,since:0},now).count,0,'trasigt värde nollas');
+});
+test('1.0.81: Avbryt svep och Gå dit stoppar aldrig bevakningen',async()=>{
+ const {app,api}=await loadBackground();let cancelled=0;const stops=[];
+ const e=fakeEngine(app,{cancelSweep:()=>{cancelled++;return cancelled===1;},shownState:()=>[{id:5,tabId:4,ruleId:'r1',since:1}]});e.stop=c=>stops.push(c);
+ assert(app.uiOnlyTypes.has('cancelSweep')&&app.uiOnlyTypes.has('focusShownMail'));
+ await app.handle({type:'cancelSweep'}).catch(()=>{});assert.equal(cancelled,1);
+ await assert.rejects(app.handle({type:'cancelSweep'}),/bad_request/,'inget svep att avbryta');
+ const focused=[];api.tabs.update=async(id,p)=>{focused.push([id,p.active]);};
+ await app.handle({type:'focusShownMail',jobId:5}).catch(()=>{});assert.deepEqual(focused,[[4,true]]);
+ await assert.rejects(app.handle({type:'focusShownMail',jobId:9}),/bad_request/);
+ assert.deepEqual(stops,[]);
 });

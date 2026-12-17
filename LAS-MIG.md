@@ -6,6 +6,20 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.81
+
+- **Lugnare logg.** Ett öppet mejl som väntar skrivs i loggen var 5:e minut i stället för var 4:e sekund. Felrapporten slår ihop likadana rader ("×225").
+- **Snällare svep.** Svarar Thunderbird långsamt tar svepet längre pauser. En mapp som inte hann svara får 20 s nästa gång. Startsvepet väntar 2 minuter så att Thunderbird hinner synka.
+- **Färre falska fel.** Öppna mejlet igen efter flytt och kontrollen av flyttmålet görs om en gång innan det räknas som fel.
+- **Avbryt svep** och **förlopp** ("regel 1 av 9, mapp 30 av 43"). Bevakningen fortsätter.
+- **Öppet mejl som väntar** visas med hur länge och en knapp **Gå dit**.
+- **Kör bara den här regeln** erbjuds när du sparat en ny regel.
+- **Knappens färg:** grön = går, gul = väntar, röd = stoppad.
+- **Röda dagar och semester:** vila på svenska helgdagar och aftnar, och välj semester från–till.
+- **Årsräknare:** "SortBro har flyttat N mejl åt dig i år" under Aktivitet.
+- Fel som inte kommit tillbaka på 48 timmar flyttas från "Ej åtgärdade fel" till historiken.
+- `Uppdatera-SortBro.bat` visar en länk till den nya bat-filen om signaturen inte stämmer.
+
 ## Nyheter i 1.0.80
 
 1.0.79 publicerades aldrig. Allt nedan kommer med 1.0.80.

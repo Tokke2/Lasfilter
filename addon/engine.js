@@ -27,6 +27,48 @@ class Engine {
   /* Provkörning: vilka mejl en regel i testläge skulle ha flyttat. Fingeravtrycken
      sparas så att samma mejl inte räknas om vid varje svep. */
   this.trialKeys=new Map();
+  /* 1.0.81: samma väntrad högst var 5:e minut, mappar som var långsamma,
+     svepets förlopp och avbrott. */
+  this.quietLog=new Map();this.slowFolders=new Map();this.sweepProgress=null;this.sweepCancel=false;this.slowNoted=false;
+ }
+ /* 1.0.81: en rad som annars skulle upprepas var 4:e sekund skrivs högst var
+    5:e minut per nyckel, med hur länge det pågått. */
+ quietDebug(key,text,ms=300000){
+  const now=this.now(),q=this.quietLog.get(key);
+  if(q&&now-q.last<ms)return false;
+  if(!q)this.quietLog.set(key,{first:now,last:now});else q.last=now;
+  if(this.quietLog.size>500)this.quietLog.delete(this.quietLog.keys().next().value);
+  this.debug(text+(q?' (fortfarande, sedan '+Math.round((now-q.first)/60000)+' min)':' (upprepas hogst var 5:e min)'));
+  return true;
+ }
+ /* 1.0.81: en mapp som inte hann svara får 20 s nästa gång i stället för 10 s. */
+ queryTimeoutFor(folderId){
+  const base=this.hooks.queryTimeout??10000;
+  return this.slowFolders.has(folderId)?(this.hooks.slowQueryTimeout??base*2):base;
+ }
+ /* 1.0.81: snällare svep. Svarar Thunderbird långsamt blir pausen mellan
+    mapparna längre (lika lång som svaret tog, högst 5 s). */
+ sweepGap(lastQueryMs){
+  const base=this.folderGap();
+  if(this.hooks.folderGapMs!==undefined||this.hooks.ackTimeout!==undefined)return base;
+  return lastQueryMs>2000?Math.max(base,Math.min(lastQueryMs,5000)):base;
+ }
+ /* 1.0.81: användaren kan avbryta ett pågående svep utan att stoppa bevakningen. */
+ cancelSweep(){
+  if(!(this.sweeping>0))return false;
+  this.sweepCancel=true;this.debug('svep avbrutet av anvandaren - bevakningen fortsatter');this.change();return true;
+ }
+ sweepStopped(){return !this.enabled()||this.sweepCancel===true;}
+ /* 1.0.81: mejl som väntar för att de är öppna, äldst först (högst 5). */
+ shownState(minMs=600000){
+  const now=this.now(),out=[];
+  for(const j of this.pending.values()){
+   if(!j.shownSince||now-j.shownSince<minMs)continue;
+   let tabId=null;for(const [id,list] of this.tabKnown)if((list||[]).some(m=>m.id===j.id)){tabId=id;break;}
+   const rule=(this.config.rules||[]).find(r=>r.id===j.record?.ruleId);
+   out.push({id:j.id,ruleId:j.record?.ruleId||'',ruleName:rule?.name||'',since:j.shownSince,tabId,preview:tabId!==null&&this.tabInfo?.get?.(tabId)?.type==='mail'});
+  }
+  return out.sort((a,b)=>a.since-b.since).slice(0,5);
  }
  /* Regel i provkörning flyttar ingenting: den räknar bara. */
  trialActive(rule){return !!(rule&&rule.trialUntil&&rule.trialUntil>this.now());}
@@ -775,6 +817,9 @@ class Engine {
  async sweepRuleChecked(rule,{includeInboxUnread=false,force=false}={}){
   if(!this.enabled())throw new C.RuleError('paused');
   if(!rule||!rule.enabled)throw new C.RuleError('disabled');
+  if(this.sweeping===0){this.sweepCancel=false;this.slowNoted=false;}
+  if(!this.sweepProgress||this.sweepProgress.top!=='all')this.sweepProgress={top:'one',rule:1,rules:1,ruleName:rule.name||'',folder:0,folders:0,shownAt:0,started:this.now()};
+  else{this.sweepProgress.ruleName=rule.name||'';this.sweepProgress.folder=0;this.sweepProgress.folders=0;}
   this.sweeping++;
   try{
    const trial=this.trialActive(rule);
@@ -791,8 +836,11 @@ class Engine {
     const sa=accountId||this.folderAccounts.get(source),ta=this.folderAccounts.get(target);
     for(const k of ['folder:'+source,'folder:'+target,sa?'account:'+sa:'',ta?'account:'+ta:''])if(k&&this.faultHolds.has(k))heldKeys.add(k);
    };
+   let folderIndex=0,lastQueryMs=0;
    for(const folder of folders){
-    if(!this.enabled())break;
+    if(this.sweepStopped())break;
+    folderIndex++;
+    if(this.sweepProgress){this.sweepProgress.folder=folderIndex;this.sweepProgress.folders=folders.length;if(this.now()-(this.sweepProgress.shownAt||0)>=1000){this.sweepProgress.shownAt=this.now();this.change();}}
     if(this.routeHeld(folder.id,rule.target,folder.accountId)){heldFolders++;holdKeys(folder.id,rule.target,folder.accountId);continue;}
     const isInbox=this.inboxFolder(folder);
     const folderDirect=rf==='read'?false:rf==='both'||rf==='unread'?true:(direct||(includeInboxUnread&&this.config.newInboxDirect&&isInbox));
@@ -822,12 +870,14 @@ class Engine {
     if(rf==='unread')q.unread=true;
     else if(!folderDirect)q.unread=false;
     const deferredBefore=deferred;
-    let page=null,finished=false;
+    let page=null,finished=false;const queryStart=Date.now(),limit=this.queryTimeoutFor(folder.id);
     try{
-     page=await this.step('folder_query',()=>this.withTimeout(this.api.messages.query(q),this.hooks.queryTimeout??10000),{folderId:folder.id,accountId:folder.accountId});searchedFolders++;
+     page=await this.step('folder_query',()=>this.withTimeout(this.api.messages.query(q),limit),{folderId:folder.id,accountId:folder.accountId});searchedFolders++;
+     lastQueryMs=Date.now()-queryStart;
+     if(this.slowFolders.has(folder.id)&&lastQueryMs<(this.hooks.queryTimeout??10000)/2)this.slowFolders.delete(folder.id);
      for(;;){
       for(const m of page.messages||[]){
-       if(!this.enabled())break;
+       if(this.sweepStopped())break;
        scanned++;
        if(!m.folder?.id||excluded.has(m.folder.id))continue;
        if(rf==='unread'&&m.read===true)continue;
@@ -870,8 +920,8 @@ class Engine {
         }
        }
       }
-      if(!page.id||!this.enabled())break;
-      page=await this.withTimeout(this.api.messages.continueList(page.id),this.hooks.queryTimeout??10000);
+      if(!page.id||this.sweepStopped())break;
+      page=await this.withTimeout(this.api.messages.continueList(page.id),limit);
      }
      finished=true;
     }catch(error){
@@ -881,7 +931,10 @@ class Engine {
         över i det här svepet och provas igen nästa gång – ingen spärr, för en
         spärr stoppade även flyttar TILL mappen i flera dagar. */
      if(error.phase==='folder_query'&&H.reason(error)==='timeout'){
-      skippedFolders++;this.debug('svep regel '+rule.id+': mappen '+folder.id+' svarade inte i tid - hoppas over i detta svep, provas igen nasta svep (ingen sparr)');
+      skippedFolders++;lastQueryMs=limit;
+      const already=this.slowFolders.has(folder.id);this.slowFolders.set(folder.id,this.now());
+      if(this.slowFolders.size>200)this.slowFolders.delete(this.slowFolders.keys().next().value);
+      this.debug('svep regel '+rule.id+': mappen '+folder.id+' svarade inte i tid ('+Math.round(limit/1000)+' s) - hoppas over i detta svep, provas igen nasta svep'+(already?'':' med '+Math.round(this.queryTimeoutFor(folder.id)/1000)+' s')+' (ingen sparr)');
      }else{
       if(error.phase!=='folder_query'||!await this.isolate(error,{ruleId:rule.id,source:folder.id,target:rule.target}))throw error;
       skippedFolders++;
@@ -892,9 +945,11 @@ class Engine {
      // (for example in test mode). It is batching, not a permanent count limit.
      if(info)remember({total:info.total,unread:info.unread,scanned:finished===true&&deferred===deferredBefore,rulesVersion:this.config.rulesVersion});
     }
-    const gap=this.folderGap();
-    if(gap&&this.enabled())await new Promise(r=>setTimeout(r,gap));
+    const gap=this.sweepGap(lastQueryMs);
+    if(gap>this.folderGap()&&!this.slowNoted){this.slowNoted=true;this.debug('Thunderbird svarar langsamt ('+Math.round(lastQueryMs/100)/10+' s) - svepet tar langre pauser mellan mapparna');}
+    if(gap&&!this.sweepStopped())await new Promise(r=>setTimeout(r,gap));
    }
+   if(this.sweepCancel){this.debug('svep regel '+rule.id+' ('+rule.name+'): avbrutet efter '+searchedFolders+' av '+folders.length+' mappar');this.log('catchup',queued);this.change();return {...ZERO_SWEEP,cancelled:true,scanned,queued,searchedFolders,emptyFolders,cachedFolders,skippedFolders,matched,inTarget,handled};}
    if(folders.length&&searchedFolders===0&&emptyFolders+cachedFolders+skippedFolders===0)throw new C.RuleError('sweep_error');
    if(trial){
     const trialTotal=this.trialCount(rule.id);
@@ -907,23 +962,36 @@ class Engine {
    if(held||heldFolders)this.debug('svep regel '+rule.id+': '+held+' mejl och '+heldFolders+' mappar vantar pa en sparr ('+[...heldKeys].slice(0,4).join(', ')+') - inget flyttas dit forran sparren havs (automatiskt eller Las upp under Aktivitet)');
    this.log('catchup',queued);this.change();
    return {holdBlocked:held,rejected,heldFolders,scanned,queued,deferred,searchedFolders,skippedFolders,emptyFolders,cachedFolders,matched,inTarget,handled,wouldQueue};
-  }finally{this.sweeping=Math.max(0,this.sweeping-1);if(this.pending.size)this.hooks.kick?.();}
+  }finally{this.sweeping=Math.max(0,this.sweeping-1);if(this.sweeping===0){this.sweepProgress=null;this.sweepCancel=false;this.change();}if(this.pending.size)this.hooks.kick?.();}
  }
  async sweepAll({force=false}={}){
   if(this.sweeping>0){if(this.pending.size)this.hooks.kick?.();return {...ZERO_SWEEP};}
   this.lastSweep=this.now();
   let scanned=0,queued=0,deferred=0,searchedFolders=0,skippedFolders=0,emptyFolders=0,cachedFolders=0,matched=0,inTarget=0,handled=0;
   const trialRules=[];
-  for(const rule of this.config.rules.filter(r=>r.enabled)){
+  const list=this.config.rules.filter(r=>r.enabled);
+  this.sweepCancel=false;this.slowNoted=false;
+  this.sweepProgress={top:'all',rule:0,rules:list.length,ruleName:'',folder:0,folders:0,shownAt:0,started:this.now()};
+  let cancelled=false;
+  try{
+  for(const [index,rule] of list.entries()){
    if(this.trialActive(rule))trialRules.push(rule.id);
    if(!this.enabled())break;
+   if(this.sweepCancel){cancelled=true;break;}
+   this.sweepProgress.rule=index+1;
+   /* sweeping hålls uppe mellan reglerna så att avbrottet gäller hela svepet. */
+   this.sweeping++;
    try{const r=await this.sweepRule(rule,{includeInboxUnread:true,force});
+    if(r.cancelled)cancelled=true;
     /* Persist trial counters after a completed sweep. */
     try{this.hooks.ruleDone?.(rule,r);}catch{}
     scanned+=r.scanned;queued+=r.queued;deferred+=r.deferred||0;searchedFolders+=r.searchedFolders||0;skippedFolders+=r.skippedFolders||0;emptyFolders+=r.emptyFolders||0;cachedFolders+=r.cachedFolders||0;matched+=r.matched||0;inTarget+=r.inTarget||0;handled+=r.handled||0;}
    catch(error){if(!this.fault)this.stop('sweep_error',{phase:error.phase||'unknown',reason:H.reason(error),called:false,ruleId:rule.id});throw new C.RuleError('sweep_error');}
+   finally{this.sweeping=Math.max(0,this.sweeping-1);}
+   if(cancelled)break;
   }
-  return {scanned,queued,deferred,searchedFolders,skippedFolders,emptyFolders,cachedFolders,matched,inTarget,handled,trialRules};
+  }finally{if(this.sweeping===0){this.sweepProgress=null;this.sweepCancel=false;this.change();}}
+  return {scanned,queued,deferred,searchedFolders,skippedFolders,emptyFolders,cachedFolders,matched,inTarget,handled,trialRules,...(cancelled?{cancelled:true}:{})};
  }
  async catchUp(ruleId){
   return this.sweepRule(this.config.rules.find(r=>r.id===ruleId),{includeInboxUnread:false});
@@ -1188,11 +1256,12 @@ class Engine {
        (förhandsvisningen släpper markeringen), mejlet flyttas och öppnas igen
        i målmappen. Går fliken inte att släppa säkert väntar mejlet som förut. */
     const released=!before&&this.config.reopenShown!==false&&this.hooks.releaseShown?await this.hooks.releaseShown(m,job.record).catch(()=>null):null;
-    if(!released?.ok){this.debug('jobb '+job.id+' vantar: visas fortfarande i nagon flik');job.hiddenSince=null;return 'shown';}
+    if(!released?.ok){if(!job.shownSince)job.shownSince=this.now();this.quietDebug('shown:'+job.id,'jobb '+job.id+' vantar: visas fortfarande i nagon flik');job.hiddenSince=null;return 'shown';}
     job.reopen={location:released.location==='window'?'window':'tab'};
     this.log('debug',0,'jobb '+job.id+' var oppet ('+(released.what||'flik')+') - stangt for flytt, oppnas igen efter flytten');
     if(!this.enabled()||epoch!==this.epoch)return;
    }
+   job.shownSince=null;
    if(!this.enabled()||epoch!==this.epoch)return;
    if(this.config.dryRun){
     this.pending.delete(job.id);this.records.delete(job.record.key);this.done.add(job.record.key);this.trimDone();
@@ -1203,7 +1272,7 @@ class Engine {
    phase='target_resolve';const expectedLatest=await this.resolveTarget(rule,latest,{create:false});
    if(!this.enabled()||epoch!==this.epoch||(rf==='unread'&&latest.read===true&&!job.record.openedBefore)||(latest.read!==true&&!allowUnread)||latest.folder?.id!==job.record.source||
       !this.jobIdentity(latest,job.record)||(!direct&&visible.has(job.id))||!C.match(rule,latest,false,true)||expectedLatest!==job.record.target){
-    if(job.record.rulesVersion===this.config.rulesVersion){this.debug('jobb '+job.id+' vantar: last/visas/utanfor kalla just nu');job.record.stage='pending';job.hiddenSince=null;}
+    if(job.record.rulesVersion===this.config.rulesVersion){this.quietDebug('recheck:'+job.id,'jobb '+job.id+' vantar: last/visas/utanfor kalla just nu');job.record.stage='pending';job.hiddenSince=null;}
     else{this.records.delete(job.record.key);this.pending.delete(job.id);}
     await this.persist();return;
    }

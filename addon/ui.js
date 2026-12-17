@@ -688,6 +688,11 @@ const I18N={
   stuckTabCloseConfirm:'Stänga fliken? Mejlen i den påverkas inte – bara fliken stängs.',
   heldFolderTitle:'Spärrad mapp:',heldAccountTitle:'Spärrat konto:',heldSince:'sedan {time}',heldReasonTimeout:'svarade inte i tid',heldReasonOther:'orsak {reason}',
   heldUnlock:'Lås upp',heldUnlockAll:'Lås upp alla ({n})',
+  sweepProgressTitle:'Svep pågår',sweepProgressRule:'regel {rule} av {rules}',sweepProgressFolder:'mapp {folder} av {folders}',sweepCancel:'Avbryt svep',sweepCancelling:'Avbryter …',toastSweepCancelled:'Svepet avbryts. Bevakningen fortsätter.',
+  shownTitle:'Öppet mejl väntar',shownSince:'sedan {time} ({dur})',shownPreview:'Det visas i förhandsvisningen – välj ett annat mejl så flyttas det.',shownTab:'Välj ett annat mejl, eller stäng fliken eller fönstret, så flyttas det.',shownGo:'Gå dit',
+  newRuleRunText:'Regeln "{name}" är sparad. Vill du köra bara den här regeln nu?',newRuleRunBtn:'Kör regeln nu',newRuleRunLater:'Inte nu',
+  yearMovedText:'SortBro har flyttat {n} mejl åt dig i år.',yearMovedSince:'SortBro har flyttat {n} mejl åt dig sedan {date}.',
+  restWhyVacation:'Semester – ',restHolidaysLabel:'Vila på röda dagar (även jul-, nyårs-, påsk- och midsommarafton)',vacationFromLabel:'Semester från',vacationToLabel:'till och med',vacationClear:'Ingen semester',vacationNote:'Under semestern vilar alla regler hela dagarna, även om viloperioden är avstängd. Högst ett år.',toastVacationSaved:'Semestern är sparad.',toastVacationCleared:'Ingen semester inlagd.',vacationInvalid:'Välj både första och sista dag, i rätt ordning och högst ett år.',
   heldUnlockConfirm:'Låsa upp {name}? Inga mejl flyttas till eller från den så länge den är spärrad. Ingen flytt pågick när spärren sattes. Ett svep startar direkt.',
   heldUnlockAllConfirm:'Låsa upp alla {n} spärrade mappar och konton? Ingen flytt pågick när spärrarna sattes. Ett svep startar direkt.',
   toastHeldUnlocked:'Upplåst. Ett svep startar så att väntande mejl flyttas.',
@@ -1670,6 +1675,11 @@ const I18N={
   stuckTabCloseConfirm:'Close the tab? The messages in it are not affected – only the tab is closed.',
   heldFolderTitle:'Locked folder:',heldAccountTitle:'Locked account:',heldSince:'since {time}',heldReasonTimeout:'did not answer in time',heldReasonOther:'reason {reason}',
   heldUnlock:'Unlock',heldUnlockAll:'Unlock all ({n})',
+  sweepProgressTitle:'Sweep running',sweepProgressRule:'rule {rule} of {rules}',sweepProgressFolder:'folder {folder} of {folders}',sweepCancel:'Cancel sweep',sweepCancelling:'Cancelling …',toastSweepCancelled:'The sweep is being cancelled. Monitoring continues.',
+  shownTitle:'Open message waiting',shownSince:'since {time} ({dur})',shownPreview:'It is shown in the preview pane – select another message and it will be moved.',shownTab:'Select another message, or close the tab or window, and it will be moved.',shownGo:'Go there',
+  newRuleRunText:'The rule "{name}" is saved. Run just this rule now?',newRuleRunBtn:'Run rule now',newRuleRunLater:'Not now',
+  yearMovedText:'SortBro has moved {n} messages for you this year.',yearMovedSince:'SortBro has moved {n} messages for you since {date}.',
+  restWhyVacation:'Vacation – ',restHolidaysLabel:'Rest on Swedish public holidays (incl. Christmas, New Year, Easter and Midsummer Eve)',vacationFromLabel:'Vacation from',vacationToLabel:'to and including',vacationClear:'No vacation',vacationNote:'During the vacation all rules rest all day, even if the rest period is off. At most one year.',toastVacationSaved:'Vacation saved.',toastVacationCleared:'No vacation set.',vacationInvalid:'Choose both first and last day, in order and at most one year.',
   heldUnlockConfirm:'Unlock {name}? No emails are moved to or from it while it is locked. No move was running when the lock was set. A sweep starts right away.',
   heldUnlockAllConfirm:'Unlock all {n} locked folders and accounts? No move was running when the locks were set. A sweep starts right away.',
   toastHeldUnlocked:'Unlocked. A sweep starts so waiting emails are moved.',
@@ -2123,7 +2133,7 @@ function applyTheme(prefs){
   if($('langSv'))$('langSv').classList.toggle('active',currentLang==='sv');
   if($('langEn'))$('langEn').classList.toggle('active',currentLang==='en');
  }
- if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;if($('reopenShown'))$('reopenShown').checked=state.config.reopenShown!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);if($('restOn')){$('restOn').checked=state.config.restOn!==false;$('restFrom').value=state.config.restFrom||'20:00';$('restTo').value=state.config.restTo||'08:30';$('restWeekend').checked=state.config.restWeekend!==false;$('restFrom').disabled=$('restTo').disabled=$('restWeekend').disabled=state.config.restOn===false;}}
+ if(state.moveMode!==undefined){$('moveMode').value=state.moveMode;$('openWindow').checked=state.openWindow!==false;if($('reopenShown'))$('reopenShown').checked=state.config.reopenShown!==false;$('hourly').checked=!!state.hourly;$('sweepMinutes').value=String(state.sweepMinutes||60);$('newInboxDirect').checked=state.newInboxDirect!==false;$('verbose').checked=!!state.config.verbose;$('fileLog').checked=state.config.fileLog!==false;$('autoBackup').checked=state.config.autoBackup!==false;if($('ruleWaitMinutes'))$('ruleWaitMinutes').value=String(state.config.ruleWaitMinutes||1);if($('restOn')){$('restOn').checked=state.config.restOn!==false;$('restFrom').value=state.config.restFrom||'20:00';$('restTo').value=state.config.restTo||'08:30';$('restWeekend').checked=state.config.restWeekend!==false;$('restFrom').disabled=$('restTo').disabled=$('restWeekend').disabled=state.config.restOn===false;if($('restHolidays')){$('restHolidays').checked=state.config.restHolidays!==false;$('restHolidays').disabled=state.config.restOn===false;}if($('vacationFrom')&&document.activeElement!==$('vacationFrom')&&document.activeElement!==$('vacationTo')){$('vacationFrom').value=state.config.vacationFrom||'';$('vacationTo').value=state.config.vacationTo||'';}}}
  applyAppearance(prefs);
  /* Veckostatus: när den senaste automatiska veckokopian skrevs. */
  renderCache(state);
@@ -2673,6 +2683,49 @@ function renderHeldFolders(state){
  }
  if(holds.length>1){const all=el('button','button secondary',T('heldUnlockAll').replace('{n}',String(holds.length)));all.type='button';all.dataset.all='1';box.append(all);}
 }
+/* 1.0.81: svepets förlopp med Avbryt, och mejl som väntar för att de är öppna. */
+function renderSweepProgress(state){
+ const box=$('sweepProgress');if(!box)return;
+ const p=state.sweepProgress;box.replaceChildren();box.hidden=!p;if(!p)return;
+ const parts=[];
+ if(p.rules>1||p.rule>1)parts.push(T('sweepProgressRule').replace('{rule}',String(Math.max(1,p.rule))).replace('{rules}',String(p.rules)));
+ if(p.ruleName)parts.push(p.ruleName);
+ if(p.folders)parts.push(T('sweepProgressFolder').replace('{folder}',String(p.folder)).replace('{folders}',String(p.folders)));
+ const row=el('div','display-tab sweep-progress');
+ row.append(el('strong','',T('sweepProgressTitle')+' '),el('span','',parts.join(' · ')));
+ if(p.folders){const bar=el('progress','sweep-bar');bar.max=p.folders;bar.value=Math.min(p.folder,p.folders);bar.setAttribute('aria-label',T('sweepProgressTitle'));row.append(bar);}
+ const b=el('button','button secondary',p.cancelling?T('sweepCancelling'):T('sweepCancel'));b.type='button';b.dataset.action='cancelSweep';b.disabled=!!p.cancelling;row.append(b);
+ box.append(row);
+}
+function waitDuration(ms){const m=Math.max(1,Math.round(ms/60000)),h=Math.floor(m/60);return h?(h+' h'+(m%60?' '+(m%60)+' min':'')):m+' min';}
+function renderShownMail(state){
+ const box=$('shownMail');if(!box)return;
+ const list=state.shown||[];box.replaceChildren();box.hidden=!list.length;
+ for(const s of list){
+  const row=el('div','display-tab');
+  const since=T('shownSince').replace('{time}',new Date(s.since).toLocaleString(locale(),{weekday:'short',hour:'2-digit',minute:'2-digit'})).replace('{dur}',waitDuration(Date.now()-s.since));
+  row.append(el('strong','',T('shownTitle')+' '),el('span','',[s.ruleName||T('ruleUnnamed'),since,s.preview?T('shownPreview'):T('shownTab')].join(' · ')));
+  if(Number.isSafeInteger(s.tabId)){const b=el('button','button secondary',T('shownGo'));b.type='button';b.dataset.job=String(s.id);row.append(b);}
+  box.append(row);
+ }
+}
+function renderYearMoved(state){
+ const box=$('yearMoved');if(!box)return;
+ const y=state.yearMoved;box.hidden=!y;if(!y)return;
+ const n=Number(y.count||0).toLocaleString(locale());
+ box.textContent=y.since?T('yearMovedSince').replace('{n}',n).replace('{date}',new Date(y.since).toLocaleDateString(locale(),{day:'numeric',month:'long'})):T('yearMovedText').replace('{n}',n);
+}
+let newRuleTimer=0;
+function offerRunNewRule(rule){
+ const box=$('newRuleRun');if(!box||!rule?.enabled||state?.fault||state?.config?.paused)return;
+ box.replaceChildren();
+ const row=el('div','display-tab');
+ row.append(el('span','',T('newRuleRunText').replace('{name}',rule.name||T('ruleUnnamed'))));
+ const run=el('button','button primary',T('newRuleRunBtn'));run.type='button';run.dataset.rule=rule.id;
+ const later=el('button','button secondary',T('newRuleRunLater'));later.type='button';later.dataset.later='1';
+ row.append(run,later);box.append(row);box.hidden=false;
+ clearTimeout(newRuleTimer);newRuleTimer=setTimeout(()=>{box.hidden=true;},60000);
+}
 function renderStatus(next){
  state=next;applyTheme(state.prefs);applySeason(state.prefs);renderReaderPause();renderHealth();
  const cfg=state.config,active=cfg.rules.filter(r=>r.enabled).length;
@@ -2701,8 +2754,9 @@ function renderStatus(next){
  }else if(state.rest?.resting){
   /* Viloperiod (1.0.64): inget flyttas förrän vilan är slut. */
   notice.hidden=false;notice.className='notice waiting';
-  const until=new Date(state.rest.until||Date.now());
-  notice.textContent=T('noticeResting').replace('{time}',until.toLocaleString(locale(),{weekday:'short',hour:'2-digit',minute:'2-digit'}));
+  const until=new Date(state.rest.until||Date.now()),far=until.getTime()-Date.now()>6*86400000;
+  const why=state.rest.reason==='vacation'?T('restWhyVacation'):state.rest.reason==='holiday'&&state.rest.holiday?state.rest.holiday+' – ':'';
+  notice.textContent=why+T('noticeResting').replace('{time}',until.toLocaleString(locale(),far?{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}:{weekday:'short',hour:'2-digit',minute:'2-digit'}));
   if(displayRetry)displayRetry.hidden=true;
  }else if(state.ruleRun?.parked?.length){
   /* En regel i taget: den väntande regeln, orsaken och sedan när visas så länge
@@ -2729,7 +2783,7 @@ function renderStatus(next){
   notice.hidden=true;notice.className='notice';notice.textContent='';
   if(displayRetry)displayRetry.hidden=true;
  }
- renderStuckTabs(state);renderHeldFolders(state);
+ renderStuckTabs(state);renderHeldFolders(state);renderSweepProgress(state);renderShownMail(state);renderYearMoved(state);
  $('lastCheck').textContent=state.lastCheck?T('lastCheckPrefix')+new Date(state.lastCheck).toLocaleTimeString(locale())+' · '+state.stats.checks+T('lastCheckCountSuffix'):T('lastCheckWaiting');
  if($('autoRunInfo')){
   const n=state.config.rules.filter(r=>r.enabled).length;
@@ -3648,6 +3702,8 @@ async function saveCurrentRule({openNewAfter=false,forceNew=false}={}){
   if(i<0)rules.push(rule);else rules[i]=rule;
   const next=await rpc('saveRules',{rules,revision:editRevision});
   dirty=false;renderStatus(next);
+  /* 1.0.81: en ny regel kan köras ensam direkt, utan att alla regler sveps. */
+  if(i<0)offerRunNewRule(next.config.rules.find(r=>r.id===rule.id)||rule);
   if(openNewAfter){
    loadRule('',keptAccount);accountOptions(keptAccount,keptAccounts);updateRuleExplanation();
    $('ruleName').focus();
@@ -4415,6 +4471,27 @@ async function copyReport(){
  finally{copyingReport=false;}
 }
 for(const id of ['copyReport','copyReportNotice'])handle(id,'click',copyReport);
+handle('sweepProgress','click',async event=>{
+ const button=event.target?.closest?.('button[data-action="cancelSweep"]');if(!button)return;
+ button.disabled=true;
+ try{renderStatus(await rpc('cancelSweep'));toast(T('toastSweepCancelled'));}catch(e){alertError(e);}
+});
+handle('shownMail','click',async event=>{
+ const button=event.target?.closest?.('button[data-job]');if(!button)return;
+ const jobId=Number(button.dataset.job);if(!Number.isSafeInteger(jobId))return;
+ button.disabled=true;
+ try{renderStatus(await rpc('focusShownMail',{jobId}));}catch(e){alertError(e);}finally{button.disabled=false;}
+});
+handle('newRuleRun','click',async event=>{
+ const box=$('newRuleRun'),button=event.target?.closest?.('button');if(!button)return;
+ if(button.dataset.later){box.hidden=true;return;}
+ const ruleId=button.dataset.rule;if(!ruleId)return;
+ button.disabled=true;
+ try{
+  const r=await rpc('catchUp',{ruleId});box.hidden=true;renderStatus(await rpc('status'));
+  toast(T('senderRunResult').replace('{n}',r.scanned).replace('{q}',r.queued));
+ }catch(e){alertError(e);}finally{button.disabled=false;}
+});
 handle('heldFolders','click',async event=>{
  const button=event.target?.closest?.('button[data-key],button[data-all]');if(!button)return;
  const all=button.dataset.all==='1',n=(state.health?.holds||[]).length;
@@ -4478,10 +4555,19 @@ function optionsPayload(){
  return {revision:state.config.revision,moveMode:$('moveMode').value,hourly:$('hourly').checked,sweepMinutes:Number($('sweepMinutes').value),
   newInboxDirect:$('newInboxDirect').checked,openWindow:$('openWindow').checked,verbose:$('verbose').checked,fileLog:$('fileLog').checked,
   autoBackup:$('autoBackup').checked,autoClear:$('autoClear').checked,reopenShown:$('reopenShown')?$('reopenShown').checked:undefined,ruleWaitMinutes:Number($('ruleWaitMinutes')?.value||1),
-  restOn:$('restOn')?$('restOn').checked:undefined,restFrom:$('restFrom')?.value||undefined,restTo:$('restTo')?.value||undefined,restWeekend:$('restWeekend')?$('restWeekend').checked:undefined};
+  restOn:$('restOn')?$('restOn').checked:undefined,restFrom:$('restFrom')?.value||undefined,restTo:$('restTo')?.value||undefined,restWeekend:$('restWeekend')?$('restWeekend').checked:undefined,
+  restHolidays:$('restHolidays')?$('restHolidays').checked:undefined};
 }
 handle('moveMode','change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));toast($('moveMode').value==='direct'?T('toastModeDirect'):T('toastModeRead'));});
-for(const id of ['openWindow','reopenShown','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes','restOn','restFrom','restTo','restWeekend'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='restOn')toast($('restOn').checked?T('toastRestOn'):T('toastRestOff'));if(['restFrom','restTo','restWeekend'].includes(id))toast(T('toastRestSaved'));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='reopenShown')toast($('reopenShown').checked?T('toastReopenShownOn'):T('toastReopenShownOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
+/* 1.0.81: semester. Sparas först när båda dagarna är valda och rimliga. */
+async function saveVacation(clear=false){
+ const from=clear?'':$('vacationFrom').value,to=clear?'':$('vacationTo').value;
+ if(!clear&&(!from||!to))return;
+ if(!clear&&!C.validRest({...C.REST_DEFAULT,vacationFrom:from,vacationTo:to})){toast(T('vacationInvalid'),true);return;}
+ try{renderStatus(await rpc('setOptions',{...optionsPayload(),vacationFrom:from,vacationTo:to}));toast(clear?T('toastVacationCleared'):T('toastVacationSaved'));}catch(e){alertError(e);}
+}
+if($('vacationFrom')){handle('vacationFrom','change',()=>saveVacation());handle('vacationTo','change',()=>saveVacation());handle('vacationClear','click',()=>{$('vacationFrom').value='';$('vacationTo').value='';saveVacation(true);});}
+for(const id of ['openWindow','reopenShown','hourly','sweepMinutes','newInboxDirect','verbose','fileLog','autoBackup','autoClear','ruleWaitMinutes','restOn','restFrom','restTo','restWeekend','restHolidays'])handle(id,'change',async()=>{renderStatus(await rpc('setOptions',optionsPayload()));if(id==='restOn')toast($('restOn').checked?T('toastRestOn'):T('toastRestOff'));if(['restFrom','restTo','restWeekend','restHolidays'].includes(id))toast(T('toastRestSaved'));if(id==='ruleWaitMinutes')toast(T('toastRuleWait').replace('{n}',$('ruleWaitMinutes').value));if(id==='openWindow')toast($('openWindow').checked?T('toastOpenWindowOn'):T('toastOpenWindowOff'));if(id==='reopenShown')toast($('reopenShown').checked?T('toastReopenShownOn'):T('toastReopenShownOff'));if(id==='verbose')toast($('verbose').checked?T('toastVerboseOn'):T('toastVerboseOff'));if(id==='fileLog')toast($('fileLog').checked?T('toastFileLogOn'):T('toastFileLogOff'));if(id==='sweepMinutes')toast(T('toastSweepIntervalPrefix')+$('sweepMinutes').value+T('toastSweepIntervalSuffix'));if(id==='newInboxDirect')toast($('newInboxDirect').checked?T('toastInboxDirectOn'):T('toastInboxDirectOff'));if(id==='autoBackup')toast($('autoBackup').checked?T('toastAutoBackupOn'):T('toastAutoBackupOff'));});
 handle('backupNow','click',async()=>{
  const r=await rpc('backupNow');
  const info=$('backupInfo');

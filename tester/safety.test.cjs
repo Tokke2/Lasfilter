@@ -418,7 +418,7 @@ test('bakgrundspulsen är snabb bara när något pågår',()=>{
    inkorgsbild släpps när den inte längre är färsk. */
 test('logg och cache skrivs i en lugn takt',()=>{
  const bg=fs.readFileSync(path.join(ADDON,'background.js'),'utf8');
- assert.ok(bg.includes('errorLogs:App.errorLogs})).catch(()=>{}),1200);'),'loggen ska skrivas efter 1,2 s');
+ assert.match(bg,/errorLogs:App\.errorLogs[^\n]*\}\)\)\.catch\(\(\)=>\{\}\),1200\);/,'loggen ska skrivas efter 1,2 s');
  assert.match(bg,/App\.changedEveryMs=250/,'statusmeddelanden ska samlas i 250 ms');
  assert.match(bg,/App\.scanTtl\*2/,'en gammal inkorgsbild ska släppas ur minnet');
  const pulse=bg.slice(bg.indexOf('App.pulse='),bg.indexOf('App.changedEveryMs='));

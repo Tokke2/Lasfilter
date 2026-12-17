@@ -109,8 +109,8 @@ test('1.0.71: skriptet byter aldrig fil när signaturen inte stämmer',()=>{
  assert.match(bat,/catch\{ \$ok=\$false \}; if\(-not \$ok\)\{ Write-Output 'SIGN'; exit 4 \}/,'saknad eller felaktig signatur ger SIGN');
  const sign=bat.indexOf('if "%DL%"=="SIGN" goto signfel'),swap=bat.indexOf('6. kopia forst, sedan byte');
  assert(sign>0&&sign<swap,'signaturkontrollen kommer före bytet');
- const label=bat.slice(bat.indexOf(':signfel'));assert.match(label.slice(0,400),/goto slut_fel/);
- assert.doesNotMatch(label.slice(0,400),/Copy-Item|Move-Item/);
+ const label=bat.slice(bat.indexOf(':signfel'));assert.match(label.slice(0,700),/goto slut_fel/);
+ assert.doesNotMatch(label.slice(0,700),/Copy-Item|Move-Item/);
  const ignore=fs.readFileSync(path.join(ROOT,'.gitignore'),'utf8');assert.match(ignore,/^\.signing\/$/m,'privata nyckeln är gitignorerad');
  for(const f of fs.readdirSync(path.join(ROOT,'tools','signing')))assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'tools','signing',f),'utf8'),/PRIVATE KEY/,'ingen privat nyckel i repot');
 });

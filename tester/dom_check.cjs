@@ -1492,6 +1492,32 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
   el('logViewClose').click();
  }
 
+ /* 1.0.81: svepets förlopp, öppna mejl som väntar, årsräknaren, semester och "kör bara den här regeln". */
+ {
+  w.applyLanguage('sv');
+  w.eval("state.sweepProgress={rule:1,rules:9,ruleName:'Fortnox',folder:30,folders:43,cancelling:false};renderStatus(state)");
+  check(!el('sweepProgress').hidden&&/regel 1 av 9/.test(txt('sweepProgress'))&&/mapp 30 av 43/.test(txt('sweepProgress')),'förloppet visar regel och mapp: '+txt('sweepProgress'));
+  check(!!el('sweepProgress').querySelector('button[data-action="cancelSweep"]')&&!!el('sweepProgress').querySelector('progress'),'Avbryt svep och förloppsstapel finns');
+  el('sweepProgress').querySelector('button[data-action="cancelSweep"]').click();
+  await until(()=>/Svepet avbryts/.test(el('toast')?.textContent||''),'Avbryt svep ger ett lugnt kvitto');
+  w.eval("state.sweepProgress=null;renderStatus(state)");check(el('sweepProgress').hidden,'förloppet döljs när svepet är klart');
+  w.eval("state.shown=[{id:5,ruleId:'x',ruleName:'Fortnox',since:Date.now()-15*3600000,tabId:4,preview:false}];renderStatus(state)");
+  check(!el('shownMail').hidden&&/Öppet mejl väntar/.test(txt('shownMail'))&&/15 h/.test(txt('shownMail'))&&/Fortnox/.test(txt('shownMail')),'öppet mejl visas med regel och tid: '+txt('shownMail'));
+  check(el('shownMail').querySelector('button[data-job="5"]')?.textContent==='Gå dit','knappen Gå dit finns');
+  w.applyLanguage('en');w.eval('renderShownMail(state)');check(/Open message waiting/.test(txt('shownMail'))&&el('shownMail').querySelector('button').textContent==='Go there','öppet mejl översätts: '+txt('shownMail'));w.applyLanguage('sv');
+  w.eval("state.shown=[];renderStatus(state)");check(el('shownMail').hidden,'raden försvinner när mejlet flyttats');
+  w.eval("state.yearMoved={year:2026,count:1284,since:0};renderStatus(state)");
+  check(/SortBro har flyttat 1.?284 mejl åt dig i år/.test(txt('yearMoved').replace(/\s/g,' ')),'årsräknaren: '+txt('yearMoved'));
+  check(!!el('restHolidays')&&!!el('vacationFrom')&&el('vacationFrom').type==='date'&&!!el('vacationClear'),'röda dagar och semester finns i inställningarna');
+  w.eval("state.rest={resting:true,until:Date.now()+3*86400000,reason:'holiday',holiday:'Julafton'};renderStatus(state)");
+  check(/^Julafton – Viloperiod/.test(txt('notice')),'vilan säger vilken röd dag det är');
+  w.eval("state.rest=null;renderStatus(state)");
+  const wasPaused=w.eval('state.config.paused');w.eval('state.config.paused=false');w.eval("offerRunNewRule({id:(state.config.rules[0]||{}).id||'x',name:'Ny regel',enabled:true})");
+  check(!el('newRuleRun').hidden&&/Kör regeln nu/.test(txt('newRuleRun'))&&/Inte nu/.test(txt('newRuleRun')),'ny regel kan köras ensam direkt');
+  el('newRuleRun').querySelector('button[data-later]').click();check(el('newRuleRun').hidden,'Inte nu döljer frågan');
+  w.eval('state.config.paused='+JSON.stringify(wasPaused));w.eval("offerRunNewRule({id:'x',name:'Y',enabled:true})");check(!el('newRuleRun').hidden===!wasPaused,'pausad motor frågar inte');
+ }
+
  /* Låt sista klickets löfteskedja bli klar innan fönstret rivs: annars kan en
     kvittentext skrivas efter stängningen och ge ett falskt skriptfel. */
  await sleep(400);

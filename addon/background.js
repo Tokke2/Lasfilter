@@ -77,13 +77,26 @@ App.startDetail=()=>'thunderbird '+(App.tbVersion||'okand')+' sortbro '+String(B
 App.errorLogText=rows=>C.errorLogText(rows??App.errorLogs,{version:B.runtime.getManifest().version,tbVersion:App.tbVersion,installType:App.selfInfo.installType});
 App.logDayOf=(ts=Date.now())=>{const d=new Date(Number.isFinite(ts)?ts:Date.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 App.logRowsForDay=(rows,day)=>C.cleanLogs(rows).filter(x=>App.logDayOf(Date.parse(x.time))===day);
-App.logText=(rows,title,onlyVisible=false)=>{
+/* 1.0.81: likadana detaljrader slås ihop i rapporterna: "×225 (sista …)".
+   Bara debug-rader; flyttar och fel står alltid kvar en och en. En rad räknas
+   som likadan om samma text förekommit bland de senaste 30 utskrivna raderna. */
+App.compactLines=rows=>{
+ const out=[],last=new Map();
+ for(const x of rows){
+  const key=x.event==='debug'?x.level+'|'+(x.data?.detail||''):'';
+  const at=key?last.get(key):undefined;
+  if(at!==undefined&&at>=out.length-30){out[at].n++;out[at].lastTime=x.time;continue;}
+  if(key)last.set(key,out.length);
+  out.push({x,n:1,lastTime:''});
+ }
+ return out.map(({x,n,lastTime})=>[x.time,x.level,x.event,'count='+x.data.count,(x.data.detail||'')+(n>1?' ×'+n+' (sista '+lastTime+')':'')].join('\t'));
+};
+App.logText=(rows,title,onlyVisible=false,compact=false)=>{
  const lines=[title,'Skapad: '+new Date().toISOString(),'Version: '+B.runtime.getManifest().version,'Thunderbird: '+(App.tbVersion||'okand'),'Installation: '+(App.selfInfo.installType||'okand'),'Sekretess: ingen mejltext sparas. Detaljrader kan innehålla regelnamn och domäner.',''];
  const visible=new Set(['start','settings_saved','rules_saved','restored','queued','simulated','moved','skipped','backup_restored','catchup','brake']);
- for(const x of C.cleanLogs(rows)){
-  if(onlyVisible&&!visible.has(x.event))continue;
-  lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
- }
+ const list=C.cleanLogs(rows).filter(x=>!onlyVisible||visible.has(x.event));
+ if(compact){if(list.length)lines.push('(likadana detaljrader ar ihopslagna: ×antal och tid for sista)');lines.push(...App.compactLines(list));}
+ else for(const x of list)lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
  return lines.join('\r\n')+'\r\n';
 };
 App.technicalLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – TEKNISK APPLOGG');
@@ -91,6 +104,7 @@ App.technicalLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – TEKNISK APPL
    inte svarar, ej åtgärdade fel och de senaste två timmarnas tekniska logg.
    Ingen mejltext – bara det som redan finns i loggen och inställningarna. */
 App.reportText=async(now=Date.now())=>{
+ try{App.archiveOldErrors(now);}catch{}
  const e=App.engine,hm=t=>t?new Date(t).toISOString():'-';
  let platform='okand';
  try{const p=await B.runtime.getPlatformInfo();platform=[p?.os,p?.arch].filter(Boolean).join(' ')||'okand';}catch{}
@@ -101,7 +115,7 @@ App.reportText=async(now=Date.now())=>{
   'Installation: '+(App.selfInfo.installType||'okand'),'Plattform: '+platform,'Sekretess: ingen mejltext. Regelnamn och mappnamn kan finnas med.','',
   '== Lage ==','Bevakning: '+status,'Kö: '+e.pending.size+' vantar, '+e.inflight.size+' pagar, '+e.blocked()+' sparrade',
   'Flyttlage: '+e.config.moveMode+', vantetid fore nasta regel: '+(e.config.ruleWaitMinutes||1)+' min, svep var '+e.config.sweepMinutes+' min',
-  'Viloperiod: '+(e.config.restOn===false?'av':(e.config.restFrom||'20:00')+'-'+(e.config.restTo||'08:30')+(e.config.restWeekend===false?'':' + helg'))+(e.restState?.().resting?' - vilar till '+hm(e.restState().until):''),
+  'Viloperiod: '+(e.config.restOn===false?'av':(e.config.restFrom||'20:00')+'-'+(e.config.restTo||'08:30')+(e.config.restWeekend===false?'':' + helg')+(e.config.restHolidays===false?'':' + roda dagar'))+(e.config.vacationFrom?' + semester '+e.config.vacationFrom+'-'+e.config.vacationTo:'')+(e.restState?.().resting?' - vilar till '+hm(e.restState().until)+(e.restState().reason?' ('+e.restState().reason+')':''):''),
   'Senaste svep: '+hm(e.lastSweep),'Regler: '+(e.config.rules||[]).length+' ('+(e.config.rules||[]).filter(r=>r.enabled).length+' aktiva)',
   'Regel med turen: '+(runs.active?name(runs.active):'ingen'),
   'Senaste halsorapport: '+(App.lastHealthReport||'ingen an')];
@@ -117,12 +131,13 @@ App.reportText=async(now=Date.now())=>{
  const errs=C.cleanErrorLogs?C.cleanErrorLogs(App.errorLogs):App.errorLogs;
  if(!errs?.length)lines.push('inga');
  else for(const x of errs.slice(-50))lines.push([x.time,x.event,x.data?.detail||''].join('\t'));
+ /* 1.0.81: fel som inte kommit tillbaka på 48 timmar ligger i historiken. */
+ const old=App.oldErrors||[];
+ if(old.length){lines.push('','== Aldre fel (har inte kommit tillbaka pa 48 h) ==',old.length+' st, senaste:');for(const x of old.slice(-10))lines.push([x.time,x.event,x.data?.detail||''].join('\t'));}
  lines.push('','== Teknisk logg, senaste 2 timmarna ==');
- const since=now-2*3600000;
- for(const x of C.cleanLogs(App.logs)){
-  if(Date.parse(x.time)<since)continue;
-  lines.push([x.time,x.level,x.event,'count='+x.data.count,x.data.detail||''].join('\t'));
- }
+ const since=now-2*3600000,recent=C.cleanLogs(App.logs).filter(x=>Date.parse(x.time)>=since);
+ if(recent.length)lines.push('(likadana detaljrader ar ihopslagna: ×antal och tid for sista)');
+ lines.push(...App.compactLines(recent));
  return lines.join('\r\n')+'\r\n';
 };
 /* 1.0.70: allt i ett – felrapport, samlad fellogg och hela tekniska loggen –
@@ -140,7 +155,7 @@ App.allLogsText=async(now=Date.now())=>{
  const holds=App.engine?.faultHolds?.size||0,holdNote=holds?'\r\nAktiva sparrar: '+holds+' - ej atgardade, se Sparr-raderna i del 1. SortBro provar dem igen automatiskt.':'';
  return ['SORTBRO – DAGENS LOGGAR '+today,'Skapad: '+new Date(now).toISOString(),'Urval: teknisk logg med alla rader fran i dag ('+today+') och alla kvarvarande ej atgardade fel, oavsett dag.',
   'Delar: 1 laget just nu, 2 kvarvarande fel ('+errors.length+' rader), 3 dagens tekniska logg ('+rows.length+' rader)','',
-  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 KVARVARANDE EJ ATGARDADE FEL (alla dagar)',bar,App.errorLogText(errors)+holdNote,bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today)].join('\r\n');
+  bar,'1/3 LAGET JUST NU',bar,state,bar,'2/3 KVARVARANDE EJ ATGARDADE FEL (alla dagar)',bar,App.errorLogText(errors)+holdNote,bar,'3/3 DAGENS TEKNISKA LOGG',bar,App.logText(rows,'SORTBRO – TEKNISK APPLOGG, '+today,false,true)].join('\r\n');
 };
 App.activityLogText=(rows=App.logs)=>App.logText(rows,'SORTBRO – AKTIVITETSLOGG',true);
 /* Feloggens innehåll är de fel som fortfarande inte är åtgärdade. När en
@@ -155,6 +170,27 @@ App.resolveErrorKind=kind=>{
  App.write(()=>B.storage.local.set({errorLogs:App.errorLogs})).catch(()=>{});
  App.changed();
  return true;
+};
+/* 1.0.81: ett fel som inte har kommit tillbaka på 48 timmar flyttas från
+   "Ej åtgärdade fel" till historiken (App.oldErrors, högst 200 rader i 7 dagar).
+   Samma sorts fel = samma text när siffror och incident-id tas bort. Fel som
+   hör till ett pågående stopp eller en spärr flyttas aldrig. */
+App.oldErrors=[];App.errorArchiveMs=48*3600000;
+App.errorKind=x=>String(x?.event||'')+'|'+String(x?.data?.detail||'').replace(/incident-\d+-\d+/g,'').replace(/\d+/g,'#');
+App.archiveOldErrors=(now=Date.now())=>{
+ const e=App.engine;if(!App.errorLogs.length)return 0;
+ if(e?.fault||e?.faultHolds?.size||e?.inflight?.size)return 0;
+ const cut=now-App.errorArchiveMs,recent=new Set();
+ for(const x of App.errorLogs)if(Date.parse(x.time)>=cut)recent.add(App.errorKind(x));
+ const keep=[],moved=[];
+ for(const x of App.errorLogs)(Date.parse(x.time)<cut&&!recent.has(App.errorKind(x))?moved:keep).push(x);
+ if(!moved.length)return 0;
+ App.errorLogs=C.cleanErrorLogs(keep,now);
+ App.oldErrors=C.cleanLogs([...App.oldErrors,...moved],now).slice(-200);
+ App.lastErrorFile='';
+ App.write(()=>B.storage.local.set({errorLogs:App.errorLogs,oldErrors:App.oldErrors})).catch(()=>{});
+ App.log('debug',0,'fellogg: '+moved.length+' fel har inte kommit tillbaka pa 48 h - flyttade till historiken');
+ App.changed();return moved.length;
 };
 App.clearLegacyDisplayFault=()=>{
  /* Fram till 1.0.40 stoppade en utebliven visningsfråga hela motorn. Från
@@ -267,7 +303,8 @@ App.healthSummary=(day,rows=App.logs)=>{
  if(!sweeps){const per=new Map();for(const x of list){const m=x.event==='debug'&&/^svep regel (\S+)/.exec(x.data.detail||'');if(m)per.set(m[1],(per.get(m[1])||0)+1);}sweeps=Math.max(0,...per.values());}
  const control=detail(/^kontrollsvep/)>0;
  const c=App.engine?.config||{},[y,m,d]=day.split('-').map(Number),wd=new Date(y,m-1,d).getDay();
- const restDay=c.restOn!==false&&c.restWeekend!==false&&(wd===0||wd===6);
+ /* 1.0.81: röda dagar och semester räknas också som vilodagar. */
+ const restDay=!!C.restState(c,new Date(y,m-1,d,12).getTime()).resting||(c.restOn!==false&&c.restWeekend!==false&&(wd===0||wd===6));
  if(!list.length)return 'halsorapport '+day+': ingen aktivitet loggad'+(restDay?' (vilodag)':' - var Thunderbird stangt?');
  const notes=[];
  if(errors)notes.push(errors+' fel - se felloggen');
@@ -430,8 +467,21 @@ App.maybeClearCache=()=>{
  return App.clearCaches();
 };
 
+/* 1.0.81: årsräknare. {year, count, since}: since=0 betyder hela året. */
+App.cleanYearMoved=(raw,now=Date.now())=>{
+ const year=new Date(now).getFullYear();
+ if(raw&&raw.year===year&&Number.isSafeInteger(raw.count)&&raw.count>=0&&Number.isFinite(raw.since)&&raw.since>=0)return {year,count:raw.count,since:raw.since};
+ /* Nytt år, eller första gången: ett nytt år räknas från 1 januari. */
+ return {year,count:0,since:raw&&Number.isSafeInteger(raw.year)&&raw.year<year?0:now};
+};
+App.yearMoved=null;
+App.countMoved=(n,now=Date.now())=>{
+ if(!App.yearMoved)return;
+ App.yearMoved=App.cleanYearMoved(App.yearMoved,now);App.yearMoved.count+=Math.max(0,Number(n)||0);
+};
 App.log=(name,count=0,detail='',scheduleFile=true)=>{
  const entry=C.event(name,count,Date.now(),detail);if(!entry)return;
+ if(name==='moved')App.countMoved(count);
  /* Samma klocka som stämplade raden avgör om den får ligga kvar – annars kan en
     rad som just skrivits gallras bort av en klocka som gått olika. */
  App.logs=C.cleanLogs([...App.logs,entry],Date.now());
@@ -439,7 +489,7 @@ App.log=(name,count=0,detail='',scheduleFile=true)=>{
  /* Loggen skrivs samlat: en stor svepning kan skapa hundratals rader, och att
     skriva hela historiken var 500:e ms kostade mer än den gav. 1,2 s ger samma
     skydd vid omstart utan att göra lagringen till en extra arbetsbörda. */
- clearTimeout(App.logTimer);App.logTimer=setTimeout(()=>App.write(()=>B.storage.local.set({logs:App.logs,errorLogs:App.errorLogs})).catch(()=>{}),1200);
+ clearTimeout(App.logTimer);App.logTimer=setTimeout(()=>App.write(()=>B.storage.local.set({logs:App.logs,errorLogs:App.errorLogs,...(App.yearMoved?{yearMoved:App.yearMoved}:{})})).catch(()=>{}),1200);
  if(scheduleFile)App.scheduleTextLog();
 };
 /* Fånga oväntade skriptfel utan exception-text, sökvägar eller mejldata. */
@@ -590,6 +640,7 @@ App.sweepOverdue=(now=Date.now())=>{
 };
 /* Ett svep vid start när bevakningen är på och det finns regler. Det körs alltid en gång –
    även om det bara gick en minut sedan – eftersom det är då kön från förra gången tas om hand. */
+App.startSweepDelayMs=120000;
 App.startSweep=async()=>{
  const e=App.engine;
  if(!e||!e.enabled()||!e.config.rules.some(r=>r.enabled))return null;
@@ -786,14 +837,19 @@ App.sweepGuard=(now=Date.now())=>{
  const last=App.lastAutoSweep||e.lastSweep||0;
  const late=e.config.hourly&&last>0&&now-last>=e.config.sweepMinutes*60000+5*60000;
  if(!ended&&!late)return null;
+ /* 1.0.81: ett uteblivet svep strax efter start väntar in startsvepet (2 min). */
+ if(!ended&&!App.startSweepDone&&App.startedAt&&now-App.startedAt<App.startSweepDelayMs)return null;
  App.log('debug',0,ended?'svepvakt: viloperioden slut - svep nu':'svepvakt: automatiska svepet uteblev - svep nu');
  App.sweepGuardBusy=true;
  return App.autoSweep().catch(()=>{}).finally(()=>{App.sweepGuardBusy=false;});
 };
+App.lastErrorArchive=0;
 App.pulseBody=()=>{
  const now=Date.now(),gap=App.lastTickAt?now-App.lastTickAt:0;
  App.lastTickAt=now;App.refreshReaderPause();
  App.sweepGuard(now);
+ try{App.updateBadge();}catch{}
+ if(now-App.lastErrorArchive>=3600000){App.lastErrorArchive=now;try{App.archiveOldErrors(now);}catch{}}
  try{App.maybeHealthReport(now);}catch{}
  /* Ett glapp på över två minuter betyder att datorn sovit eller att Thunderbird stått still.
     Har svepet hunnit bli försenat tar vi igen det direkt i stället för att vänta på timern. */
@@ -820,14 +876,31 @@ App.pulseBody=()=>{
  /* En nedladdad version som väntar på att inget ska pågå. */
  App.applyPendingUpdate().catch(()=>{});
 };
+/* 1.0.81: knappen i verktygsfältet visar läget med färg: röd = stoppad,
+   gul = väntar (paus, vila, testläge, väntande regel eller spärr), grön = går
+   (med antalet mejl i kön). Ingen ny behörighet behövs. */
+App.badgeState=()=>{
+ const e=App.engine;if(!e)return null;
+ const red='#C62828',amber='#B7791F',green='#2E7D32';
+ if(e.fault)return {text:'!',color:red,title:'SortBro – stoppad'};
+ if(e.config.paused)return {text:'Ⅱ',color:amber,title:'SortBro – pausad'};
+ if(e.restState?.().resting)return {text:'z',color:amber,title:'SortBro – vilar'};
+ if(e.config.dryRun)return {text:'T',color:amber,title:'SortBro – testläge, inget flyttas'};
+ if(e.ruleState?.().parked?.length||e.displayState?.().waiting||e.faultHolds?.size)return {text:'…',color:amber,title:'SortBro – väntar'};
+ return {text:e.pending.size?String(Math.min(e.pending.size,999)):'✓',color:green,title:'SortBro – går'+(e.pending.size?' ('+e.pending.size+' i kön)':'')};
+};
+App.updateBadge=()=>{
+ let b=null;try{b=App.badgeState();}catch{}
+ if(!b)return null;
+ for(const call of [()=>B.browserAction.setBadgeText({text:b.text}),()=>B.browserAction.setBadgeBackgroundColor({color:b.color}),()=>B.browserAction.setTitle?.({title:b.title})])
+  try{Promise.resolve(call()).catch(()=>{});}catch{}
+ return b;
+};
 App.changedEveryMs=250;
 App.changed=()=>{
  clearTimeout(App.changeTimer);App.changeTimer=setTimeout(()=>{
   const e=App.engine;if(!e)return;
-  const badge=e.fault?'!':e.config.paused?'Ⅱ':e.config.dryRun?'T':'';
-  App.applySeasonIcon();
-  B.browserAction.setBadgeText({text:badge}).catch(()=>{});
-  B.browserAction.setBadgeBackgroundColor({color:e.fault?'#ac3434':e.config.dryRun?'#c28a24':'#2c776c'}).catch(()=>{});
+  App.applySeasonIcon();App.updateBadge();
   B.runtime.sendMessage({event:'statusChanged'}).catch(()=>{});
  },App.changedEveryMs);
 };
@@ -1436,17 +1509,26 @@ App.reopenShown=async({location='tab',targetFolderId='',sourceFolderId='',header
   if(target.status==='one'&&source.status==='none'&&+new Date(target.message.date)===date){message=target.message;break;}
  }
  if(!message){App.log('error',0,'efter flytt: mejlet hittades inte i malmappen och kunde inte oppnas igen (flytten ar klar)');return null;}
- try{
-  await App.windowCall(B.messageDisplay.open(location==='window'?{messageId:message.id,location:'window'}:{messageId:message.id,location:'tab',active:true}),8000);
-  App.log('debug',0,'efter flytt: mejlet oppnades igen i malmappen ('+(location==='window'?'eget fonster':'ny flik')+')');
-  return message.id;
- }catch{App.log('error',0,'efter flytt: mejlet kunde inte oppnas igen (flytten ar klar)');return null;}
+ /* 1.0.81: Thunderbird behöver ibland en stund efter flytten. Ett andra försök
+    görs efter 3 s innan det räknas som fel. */
+ for(const delay of [0,App.reopenRetryMs]){
+  if(delay){App.log('debug',0,'efter flytt: mejlet gick inte att oppna - provar igen om '+Math.round(delay/1000)+' s');await new Promise(r=>setTimeout(r,delay));}
+  try{
+   await App.windowCall(B.messageDisplay.open(location==='window'?{messageId:message.id,location:'window'}:{messageId:message.id,location:'tab',active:true}),8000);
+   App.log('debug',0,'efter flytt: mejlet oppnades igen i malmappen ('+(location==='window'?'eget fonster':'ny flik')+')'+(delay?' vid andra forsoket':''));
+   return message.id;
+  }catch{}
+ }
+ App.log('error',0,'efter flytt: mejlet kunde inte oppnas igen (flytten ar klar)');return null;
 };
+App.reopenRetryMs=3000;App.verifyRetryMs=10000;
 App.openUnread=async(id,ruleId,targetFolderId='',headerMessageId='',sourceFolderId='',date=NaN,fromSweep=false)=>{
  const rule=App.engine?.config.rules.find(r=>r.id===ruleId),action=rule?.unreadAction||'default';
  if(!rule||!targetFolderId||!sourceFolderId||sourceFolderId===targetFolderId||!headerMessageId||!Number.isFinite(date))return null;
  let message=null;
- for(const delay of [0,300,700,1500,3000]){
+ /* 1.0.81: hinner Thunderbird inte bli klar får den en andra runda efter 10 s. */
+ for(const delay of [0,300,700,1500,3000,'retry',0,1500,3000]){
+  if(delay==='retry'){App.log('debug',0,'flyttmal kunde inte verifieras an - provar igen om '+Math.round(App.verifyRetryMs/1000)+' s');await new Promise(r=>setTimeout(r,App.verifyRetryMs));continue;}
   if(delay)await new Promise(r=>setTimeout(r,delay));
   const [target,source]=await Promise.all([App.folderMessage(targetFolderId,headerMessageId),App.folderMessage(sourceFolderId,headerMessageId)]);
   if(target.status==='one'&&source.status==='none'&&await App.messageReady(target.message.id,targetFolderId,headerMessageId,date)){message=target.message;break;}
@@ -1532,7 +1614,10 @@ App.snapshot=()=>{
    lastBackupWeek:App.lastBackupWeek||'',logs:App.logs,
    /* Cachen: om den rensas automatiskt, när den senast rensades och vilken dag
       som räknas som gjord. Gränssnittet visar det under Inställningar. */
-   cache:{on:e.config.autoClear!==false,at:App.lastCacheClear||0,day:App.lastCacheDay||''}};
+   cache:{on:e.config.autoClear!==false,at:App.lastCacheClear||0,day:App.lastCacheDay||''},
+   /* 1.0.81: svepets förlopp, mejl som väntar för att de är öppna, årsräknaren. */
+   sweepProgress:e.sweepProgress?{rule:e.sweepProgress.rule,rules:e.sweepProgress.rules,ruleName:e.sweepProgress.ruleName,folder:e.sweepProgress.folder,folders:e.sweepProgress.folders,cancelling:e.sweepCancel===true}:null,
+   shown:e.shownState?.()||[],yearMoved:App.yearMoved?App.cleanYearMoved(App.yearMoved):null,oldErrors:(App.oldErrors||[]).length};
 };
 App.mutate=fn=>{
  const p=App.editChain.then(async()=>{
@@ -1757,7 +1842,7 @@ App.handle=async msg=>{
    if(!C.RULE_WAIT_MINUTES.includes(ruleWaitMinutes))throw new C.RuleError('bad_schema');
    /* Viloperiod (1.0.64). Saknade fält behåller det gamla värdet. */
    const rest={};for(const k of Object.keys(C.REST_DEFAULT))rest[k]=msg[k]===undefined?(e.config[k]??C.REST_DEFAULT[k]):msg[k];
-   if(typeof rest.restOn!=='boolean'||typeof rest.restWeekend!=='boolean'||C.restMinutes(rest.restFrom)===null||C.restMinutes(rest.restTo)===null)throw new C.RuleError('bad_schema');
+   if(!C.validRest(rest))throw new C.RuleError('bad_schema');
    const modeChanged=msg.moveMode!==e.config.moveMode;
    const verboseChanged=msg.verbose!==e.config.verbose;
    const backupChanged=msg.autoBackup!==e.config.autoBackup;
@@ -1842,6 +1927,19 @@ App.handle=async msg=>{
    const n=await App.engine.unlockHolds(msg.all===true?'all':[msg.key]);
    App.afterHeal(n);return App.snapshot();
   });
+  /* 1.0.81: avbryt ett pågående svep. Bevakningen och kön fortsätter. */
+  case 'cancelSweep':{
+   if(!App.engine.cancelSweep())throw new C.RuleError('bad_request');
+   return App.snapshot();
+  }
+  /* 1.0.81: gå till fliken där ett väntande mejl är öppet. */
+  case 'focusShownMail':{
+   const item=(App.engine.shownState?.(0)||[]).find(x=>x.id===msg.jobId);
+   if(!item||!Number.isSafeInteger(item.tabId))throw new C.RuleError('bad_request');
+   try{await App.windowCall(B.tabs.update(item.tabId,{active:true}),3000);}catch{throw new C.RuleError('tab_busy');}
+   App.log('debug',0,'oppet mejl: anvandaren gick till flik '+item.tabId+' (jobb '+item.id+')');
+   return App.snapshot();
+  }
   case 'exportReport':return App.reportText();
   case 'exportAllLogs':return App.allLogsText();
   case 'retryDisplay':return App.write(async()=>{
@@ -1944,7 +2042,7 @@ App.open=async tab=>{
  const created=await B.tabs.create({url:B.runtime.getURL('ui.html')});App.uiTab=created.id;
 };
 App.ready=(async()=>{
- const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay','appVersion','updateSnapshots','healthReportDay','lastHealthReport']);
+ const data=await B.storage.local.get(['config','work','health','logs','errorLogs','backups','prefs','sweepAt','backupWeek','cacheDay','trial','learned','beforeReaderMigration','readerPauseUntil','lastArchivedDay','appVersion','updateSnapshots','healthReportDay','lastHealthReport','oldErrors','yearMoved']);
  /* Uppdateringsskydd: före allt annat sparas en orörd kopia av det som låg
     lagrat när versionen byttes. Inget i lagringen skrivs över av en uppdatering. */
  const updateNote=await App.snapshotBeforeUpdate(data).catch(()=>'');
@@ -1953,6 +2051,8 @@ App.ready=(async()=>{
  if(typeof data.cacheDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.cacheDay))App.lastCacheDay=data.cacheDay;
  if(typeof data.healthReportDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.healthReportDay))App.healthReportDay=data.healthReportDay;
  if(typeof data.lastHealthReport==='string')App.lastHealthReport=data.lastHealthReport.slice(0,500);
+ if(Array.isArray(data.oldErrors))App.oldErrors=C.cleanLogs(data.oldErrors).slice(-200);
+ App.yearMoved=App.cleanYearMoved(data.yearMoved,Date.now());
  if(typeof data.lastArchivedDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.lastArchivedDay))App.lastArchivedDay=data.lastArchivedDay;
  let cfg=C.defaults(),fault='';
  try{App.readerPauseUntil=C.readerPauseState(data.readerPauseUntil===undefined?0:data.readerPauseUntil,Date.now()).until;App.readerPauseWasActive=App.readerPauseState().paused;}catch{App.readerPauseUntil=-1;fault='invalid_storage';}
@@ -2017,12 +2117,13 @@ App.ready=(async()=>{
  App.schedulePulse();App.startPulseGuard();App.scheduleSweep();
  if(App.engine.pending.size)App.kick();
  App.lastTickAt=Date.now();App.startedAt=Date.now();
- /* Ett svep vid varje start när bevakningen är på: direkt (800 ms) om svepet är på tiden
-    efter en längre paus, annars lugnt efter tre sekunder så att kontona hinner svara. */
+ /* Ett svep vid varje start när bevakningen är på. 1.0.81: det väntar 2 minuter,
+    så att Thunderbird hinner synka med servern först – ett svep mitt i synken
+    gav tidsgränser och spärrar. Kön (redan hittade mejl) går direkt. */
  if(App.engine.enabled()&&App.engine.config.rules.some(r=>r.enabled)){
   const overdue=App.sweepOverdue();
-  setTimeout(()=>{if(App.engine?.enabled()&&!App.startSweepDone)App.startSweep().catch(()=>{});},overdue?800:3000);
-  if(overdue)App.log('debug',0,'svepet ar forsenat sedan forra gangen - tar igen det direkt vid start');
+  setTimeout(()=>{if(App.engine?.enabled()&&!App.startSweepDone)App.startSweep().catch(()=>{});},App.startSweepDelayMs);
+  App.log('debug',0,'svep vid start om '+Math.round(App.startSweepDelayMs/60000)+' min - Thunderbird hinner synka forst'+(overdue?' (svepet ar forsenat sedan forra gangen)':''));
  }
 })().catch(()=>{
  /* Starten kraschade: arbeta vidare, men skriv aldrig över det som ligger lagrat. */
@@ -2132,7 +2233,7 @@ B.browserAction.onClicked.addListener(tab=>App.open(tab).catch(()=>App.log('erro
    bevakningen. Ett oväntat fel där loggas och visas, men motorn går vidare.
    Allt som sparar, flyttar eller ändrar regler stoppar fortfarande vid ett
    okänt fel, för där vet vi inte vad som hann hända. */
-App.uiOnlyTypes=new Set(['status','folders','inboxHints','quickPreview','filterExport','pendingPrefill','selected','testRule','whyHere','diagnose','export','exportErrorLog','exportTextLog','exportLog','exportReport','exportAllLogs','reportUiError','focusStuckTab','closeStuckTab']);
+App.uiOnlyTypes=new Set(['cancelSweep','focusShownMail','status','folders','inboxHints','quickPreview','filterExport','pendingPrefill','selected','testRule','whyHere','diagnose','export','exportErrorLog','exportTextLog','exportLog','exportReport','exportAllLogs','reportUiError','focusStuckTab','closeStuckTab']);
 App.rpcFailed=(msg,err)=>{
  const code=err instanceof C.RuleError?err.code:'internal_error';
  if(!(err instanceof C.RuleError)&&App.uiOnlyTypes.has(msg?.type)){

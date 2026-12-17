@@ -2222,7 +2222,7 @@ test('1.0.75: tidsgräns i mappsökningen hoppar över mappen utan spärr och pr
  f.api.messages.query=async q=>{if(q.folderId==='sub1'){attempts++;return new Promise(()=>{});}return query(q);};
  const r=await f.e.sweepAll({force:true});await f.e.sweepAll({force:true});
  assert.equal(attempts,2,'provas igen nästa svep');assert.equal(f.e.faultHolds.size,0,'ingen spärr');assert.equal(f.e.fault,'');
- assert(f.debugs.some(t=>/sub1 svarade inte i tid - hoppas over/.test(t)));
+ assert(f.debugs.some(t=>/sub1 svarade inte i tid \(\d+ s\) - hoppas over/.test(t)));
 });
 const hold=(folderId,extra={})=>({id:'incident-1-1',at:1,scope:'folder',phase:'folder_query',reason:'timeout',called:false,accountId:'a',folderId,source:folderId,target:'archive',ruleId:'r1',code:'move_error',...extra});
 test('1.0.75: en spärrad mapp som svarar igen hävs automatiskt',async()=>{
@@ -2273,4 +2273,70 @@ test('1.0.77: användaren låser upp en mapp, eller alla',async()=>{
 test('1.0.77: upplåsning rör aldrig ett globalt stopp eller en osäker flytt',async()=>{
  const f=fixture();f.e.restoreHealth({global:{...hold(''),scope:'global',folderId:'',called:null,code:'uncertain_move',phase:'move_call',reason:'not_confirmed'},holds:[hold('sub1')]});
  await f.e.unlockHolds('all');assert.equal(f.e.faultHolds.size,0);assert.equal(f.e.failure.code,'uncertain_move');assert.equal(f.e.fault,'uncertain_move');
+});
+
+/* 1.0.81 */
+test('1.0.81: väntraden skrivs högst var 5:e minut, med hur länge det pågått',()=>{
+ const f=fixture();
+ assert.equal(f.e.quietDebug('k','visas fortfarande'),true);
+ for(let i=0;i<70;i++){f.advance(4000);f.e.quietDebug('k','visas fortfarande');}
+ assert.equal(f.debugs.filter(t=>/visas fortfarande/.test(t)).length,1,'en rad under knappt 5 min');
+ f.advance(30000);f.e.quietDebug('k','visas fortfarande');
+ const lines=f.debugs.filter(t=>/visas fortfarande/.test(t));
+ assert.equal(lines.length,2);assert.match(lines[1],/fortfarande, sedan 5 min/);
+});
+test('1.0.81: en mapp som inte hann svara får dubbel tid nästa svep',async()=>{
+ const f=fixture(),query=f.api.messages.query;let attempts=0;f.e.hooks.queryTimeout=5;f.e.hooks.slowQueryTimeout=200;
+ f.api.messages.query=async q=>{if(q.folderId==='sub1'){attempts++;if(attempts===1)return new Promise(()=>{});await new Promise(r=>setTimeout(r,30));}return query(q);};
+ assert.equal(f.e.queryTimeoutFor('sub1'),5);
+ await f.e.sweepAll({force:true});
+ assert.equal(f.e.queryTimeoutFor('sub1'),200,'långsam mapp får längre tid');assert.equal(f.e.queryTimeoutFor('inbox'),5,'andra mappar som förut');
+ assert(f.debugs.some(t=>/sub1 svarade inte i tid .*200/.test(t)||/sub1 svarade inte i tid/.test(t)));
+ const before=f.debugs.filter(t=>/sub1 svarade inte i tid/.test(t)).length;
+ await f.e.sweepAll({force:true});
+ assert.equal(attempts,2);assert.equal(f.debugs.filter(t=>/sub1 svarade inte i tid/.test(t)).length,before,'andra gången hinner mappen svara');
+ assert.equal(f.e.faultHolds.size,0);assert.equal(f.e.fault,'');
+});
+test('1.0.81: pausen mellan mappar blir längre när Thunderbird är långsam',()=>{
+ const f=fixture();delete f.e.hooks.ackTimeout;delete f.e.hooks.folderGapMs;
+ const base=f.e.folderGap();
+ assert.equal(f.e.sweepGap(500),base);assert.equal(f.e.sweepGap(3500),Math.max(base,3500));assert.equal(f.e.sweepGap(60000),Math.max(base,5000),'högst 5 s');
+});
+test('1.0.81: Avbryt svep stoppar svepet men inte bevakningen',async()=>{
+ const f=fixture(),query=f.api.messages.query;
+ assert.equal(f.e.cancelSweep(),false,'inget svep pågår');
+ let seen=null;
+ f.api.messages.query=async q=>{if(q.folderId==='inbox'){seen=f.e.sweepProgress&&{...f.e.sweepProgress};f.e.cancelSweep();}return query(q);};
+ const r=await f.e.sweepAll({force:true});
+ assert.equal(r.cancelled,true);assert.equal(f.e.fault,'');assert.equal(f.e.enabled(),true);
+ assert(seen&&seen.folders>0&&seen.rules>=1,'förloppet syns under svepet');
+ assert.equal(f.e.sweepProgress,null,'förloppet rensas efteråt');assert.equal(f.e.sweepCancel,false);
+ assert(f.debugs.some(t=>/svep avbrutet av anvandaren/.test(t)));
+ f.api.messages.query=query;const r2=await f.e.sweepAll({force:true});assert.notEqual(r2.cancelled,true,'nästa svep går som vanligt');
+});
+test('1.0.81: mejl som väntat länge för att de är öppna listas med flik',()=>{
+ const f=fixture();const now=f.e.now();
+ f.e.config.rules[0].name='Fortnox';
+ f.e.pending.set(5,{id:5,record:{ruleId:f.e.config.rules[0].id},shownSince:now-15*3600000});
+ f.e.pending.set(6,{id:6,record:{ruleId:'x'},shownSince:now-60000});
+ f.e.tabKnown.set(4,[{id:5}]);
+ const s=f.e.shownState();
+ assert.equal(s.length,1,'bara de som väntat minst 10 min');
+ assert.equal(s[0].id,5);assert.equal(s[0].tabId,4);assert.equal(s[0].ruleName,'Fortnox');
+});
+test('1.0.81: röda dagar och semester',()=>{
+ const day=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d,12);};
+ for(const [d,name] of [['2026-01-01','Nyårsdagen'],['2026-01-06','Trettondedag jul'],['2026-04-03','Långfredagen'],['2026-04-06','Annandag påsk'],['2026-05-01','Första maj'],['2026-05-14','Kristi himmelsfärdsdag'],['2026-06-06','Nationaldagen'],['2026-06-19','Midsommarafton'],['2026-10-31','Alla helgons dag'],['2026-12-24','Julafton'],['2026-12-31','Nyårsafton'],['2027-03-26','Långfredagen'],['2027-06-25','Midsommarafton']])assert.equal(C.holidaySE(day(d)),name,d);
+ for(const d of ['2026-12-23','2026-06-18','2026-04-07'])assert.equal(C.holidaySE(day(d)),'',d);
+ const cfg={...C.REST_DEFAULT,restOn:true};
+ const jul=C.restState(cfg,new Date(2026,11,24,12).getTime());assert.equal(jul.resting,true);assert.equal(jul.reason,'holiday');
+ assert.equal(C.restState({...cfg,restHolidays:false},new Date(2026,11,24,12).getTime()).resting,false,'julafton 2026 är en torsdag');
+ const vac={...C.REST_DEFAULT,restOn:false,vacationFrom:'2026-07-06',vacationTo:'2026-07-31'};
+ const v=C.restState(vac,new Date(2026,6,15,12).getTime());assert.equal(v.resting,true);assert.equal(v.reason,'vacation');
+ assert(v.until>=new Date(2026,7,1).getTime(),'vilar till dagen efter sista semesterdagen');
+ assert.equal(C.restState(vac,new Date(2026,7,3,12).getTime()).resting,false);
+ assert.equal(C.validRest(vac),true);
+ assert.equal(C.validRest({...vac,vacationTo:'2026-07-01'}),false,'fel ordning');
+ assert.equal(C.validRest({...vac,vacationTo:'2028-07-01'}),false,'högst ett år');
+ assert.equal(C.validRest({...vac,vacationFrom:'',vacationTo:''}),true);
 });

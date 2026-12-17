@@ -25,6 +25,7 @@ rem  gor Thunderbird sjalv vid start.
 set "ADDON_ID=lasfilter@lokala-verktyg.invalid"
 set "LATEST_JSON=https://github.com/Tokke2/Lasfilter/releases/latest/download/updates.json"
 set "PAGE=https://github.com/Tokke2/Lasfilter/releases/latest"
+set "BATLINK=https://github.com/Tokke2/Lasfilter/releases/latest/download/Uppdatera-SortBro.bat"
 set "WORK=%TEMP%\sortbro-uppdatering"
 set "NEW=%WORK%\SortBro-Thunderbird.xpi"
 
@@ -175,7 +176,11 @@ echo.
 echo  STOPP: den nedladdade filen ar inte signerad av SortBro.
 echo  Den kan vara andrad av nagon annan och installeras INTE.
 echo  Ingenting har andrats i din installation.
-echo  Hor av dig till utvecklaren innan du uppdaterar.
+echo.
+echo  Har SortBro bytt signeringsnyckel? Da behover du en ny version
+echo  av det har skriptet. Ladda ner den har och kor den i stallet:
+echo  %BATLINK%
+echo  Annars: hor av dig till utvecklaren innan du uppdaterar.
 set "RESULT=osignerad"
 goto slut_fel
 

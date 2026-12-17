@@ -177,6 +177,9 @@
         <button id="displayRetry" type="button" class="button secondary" data-i18n="displayRetry" hidden>Försök igen nu</button>
         <div id="displayTabs" class="display-tabs" hidden></div>
         <div id="heldFolders" class="display-tabs" hidden></div>
+        <div id="sweepProgress" class="display-tabs" aria-live="polite" hidden></div>
+        <div id="shownMail" class="display-tabs" hidden></div>
+        <div id="newRuleRun" class="display-tabs" hidden></div>
         <button id="copyReportNotice" type="button" class="button secondary" data-i18n="copyReportBtn" hidden>Kopiera felrapport</button>
 
         <section id="runGuide" class="run-guide" aria-live="polite">
@@ -1129,6 +1132,7 @@ order@fortnox.se, nyheter@klarna.se"
               </div>
             </div>
           </div>
+          <p id="yearMoved" class="muted year-moved" aria-live="polite" hidden></p>
           <section class="card activity-tools">
             <div class="card-title">
               <div>
@@ -1428,6 +1432,22 @@ order@fortnox.se, nyheter@klarna.se"
                   <input id="restWeekend" type="checkbox" checked="" />
                   <span data-i18n="restWeekendLabel">Vila hela helgen (till måndag)</span>
                 </label
+                ><label class="toggle-label">
+                  <input id="restHolidays" type="checkbox" checked="" />
+                  <span data-i18n="restHolidaysLabel">Vila på röda dagar (även jul-, nyårs-, påsk- och midsommarafton)</span>
+                </label
+                ><div class="rest-times vacation-times">
+                  <label class="field"
+                    ><span data-i18n="vacationFromLabel">Semester från</span
+                    ><input id="vacationFrom" type="date"
+                  /></label
+                  ><label class="field"
+                    ><span data-i18n="vacationToLabel">till och med</span
+                    ><input id="vacationTo" type="date"
+                  /></label
+                  ><button id="vacationClear" type="button" class="button secondary" data-i18n="vacationClear">Ingen semester</button>
+                </div
+                ><p class="muted" data-i18n="vacationNote">Under semestern vilar alla regler hela dagarna, även om viloperioden är avstängd. Högst ett år.</p
                 ><label class="toggle-label">
                   <input id="learnOn" type="checkbox" checked="" />
                   <span data-i18n="learnOnLabel"

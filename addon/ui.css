@@ -3925,3 +3925,122 @@ th[aria-sort="descending"] .log-sort-mark {
   :root:not([data-density="compact"]) .stats, :root[data-density="airy"] .stats { gap: 10px; margin-bottom: 16px; }
   :root:not([data-density="compact"]) .stat, :root[data-density="airy"] .stat { padding: 12px 14px; }
 }
+
+/* 1.0.79: en lugn verktygsrad i loggen, jämna förslagskolumner och en
+   centrerad läskolumn för hjälpen. Avstånden följer vald layout (Luftig/
+   Extra luftig) eftersom de bygger på --card-padding och --layout-gap. */
+.card-title.log-tools-title {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 18px;
+}
+
+.log-tools {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.log-tools .button {
+  flex: 0 1 auto;
+}
+
+/* Långa loggförklaringar hålls inom en läsbar radlängd i stället för att
+   spänna över hela kortet. På smala skärmar tar de hela bredden. */
+.manual-log-help {
+  max-width: 88ch;
+  margin-bottom: 14px;
+}
+
+/* Hjälpsidan är en läsande sida: rubrik, hero och kort i samma kolumn. */
+#view-help {
+  max-width: 940px;
+  margin-inline: auto;
+}
+
+/* Inkorgen-förslagen ligger i jämna kolumner så att domäner och ämnesord kan
+   jämföras lodrätt i stället för att glida isär beroende på längd. */
+.tabbed-workspace .quick-chip-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+
+.tabbed-workspace .quick-chip-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tabbed-workspace .quick-chip {
+  flex: 1 1 auto;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.tabbed-workspace .quick-chip-more {
+  justify-self: start;
+}
+
+/* Regelkortets knappar behåller sin naturliga bredd på surfplatta i stället
+   för att delas upp i två tunga halvbreda block. Telefonens enkolumnsläge
+   längre ned är oförändrat. */
+@media (min-width: 521px) and (max-width: 1100px) {
+  #rulesLibrary .card-title > div:first-child {
+    flex: 1 1 100%;
+  }
+
+  #rulesLibrary .rules-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .rules-header-actions .button {
+    width: auto;
+    min-height: 40px;
+    height: auto;
+    white-space: normal;
+  }
+}
+
+/* På telefon blir nio loggknappar en lång kolumn. Två jämna kolumner räcker,
+   och tabellen får behålla sina kolumner med egen vågrät rullning. */
+@media (max-width: 560px) {
+  .log-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .log-tools .button {
+    width: 100%;
+    min-height: 40px;
+    height: auto;
+    padding-inline: 10px;
+    font-size: var(--text-small);
+    white-space: normal;
+  }
+
+  #view-activity table {
+    min-width: 540px;
+  }
+}
+
+/* Etiketten står ovanför chiprutnätet så att domänerna får två jämna
+   kolumner i den smala vänsterkolumnen i stället för en enda lång rad. */
+.tabbed-workspace .quick-chip-group {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+
+.tabbed-workspace .quick-chip-title {
+  min-width: 0;
+}

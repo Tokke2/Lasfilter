@@ -67,6 +67,7 @@ const I18N={
   scopeAccounts:"{n} konton",
   multiAccountsExport:"Regler med flera källkonton kan inte exporteras till en enda Thunderbird-filterfil. Använd SortBros JSON-export för att bevara kontovalet.",
   copyErrorsBtn:"Kopiera alla fel",
+  logToolsLabel:"Loggverktyg",
   copyErrorsHelp:"Kopierar hela SortBros sparade fellogg: högst 5 000 fel från de senaste 7 dagarna, med tidsstämplar, felkoder och versionsuppgifter. Inga mejltexter. Granska loggen innan du delar den – detaljer kan innehålla regelnamn och domäner.",
   clearErrorsBtn:"Rensa åtgärdade fel",
   clearErrorsHelp:"Rensar endast fel som redan är åtgärdade. Knappen är avstängd så länge en spärr, ett pågående jobb eller en aktiv felorsak finns kvar. Rensar aldrig regler, kö eller flyttjournal.",
@@ -963,6 +964,8 @@ const I18N={
    sweep_error:'Kontrollen av befintliga mejl misslyckades. Kontrollera att regelns käll- och målmappar finns kvar och är skrivbara.',
    queue_full:'Kön nådde säkerhetsgränsen. Bevakningen är stoppad.',
    internal_error:'Ett tekniskt fel inträffade. Ingen automatisk omkörning görs.',
+   tab_busy:'Thunderbird hann inte stänga fliken just nu. Bevakningen fortsätter – försök igen om en stund.',
+   ui_action_failed:'Det gick inte just nu. Bevakningen fortsätter – försök igen om en stund.',
    not_installed:'Öppna denna app som installerat Thunderbird-tillägg.',
    bad_request:'Åtgärden kunde inte utföras.'
   },
@@ -1046,6 +1049,7 @@ const I18N={
   scopeAccounts:"{n} accounts",
   multiAccountsExport:"Rules with multiple source accounts cannot be exported to a single Thunderbird filter file. Use SortBro’s JSON export to preserve the account selection.",
   copyErrorsBtn:"Copy all errors",
+  logToolsLabel:"Log tools",
   copyErrorsHelp:"Copies the complete saved SortBro error log: up to 5,000 errors from the last 7 days, with timestamps, error codes and version details. No message bodies. Review before sharing – details may contain rule names and domains.",
   clearErrorsBtn:"Clear resolved errors",
   clearErrorsHelp:"Removes only errors that are already resolved. The button is disabled while a lock, a running job or an active failure remains. It never clears rules, the queue or the move journal.",
@@ -1942,6 +1946,8 @@ const I18N={
    sweep_error:'Scanning existing messages failed. Verify that the rule\'s folders exist and are writable.',
    queue_full:'Queue reached safety limit. Monitoring is stopped.',
    internal_error:'A technical error occurred. Automatic retry is disabled.',
+   tab_busy:'Thunderbird could not close the tab right now. Monitoring continues – try again in a moment.',
+   ui_action_failed:'That did not work right now. Monitoring continues – try again in a moment.',
    not_installed:'Open this page as an installed Thunderbird add-on.',
    bad_request:'The action could not be completed.'
   },

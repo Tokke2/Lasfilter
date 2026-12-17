@@ -2591,3 +2591,33 @@ test('1.0.78: layoutvalet Extra luftig sparas',async()=>{
  const p=await app.handle({type:'prefs',prefs:{density:'airy'}});assert.equal(p.density,'airy');
  const q=await app.handle({type:'prefs',prefs:{density:'jattestor'}});assert.equal(q.density,'airy','okänt värde behåller det gamla');
 });
+
+/* 1.0.79: "Stäng fliken" mitt i ett stort svep stoppade hela motorn med
+   internal_error när Thunderbird inte hann stänga fliken på 5 s. */
+test('1.0.79: en flik som inte går att stänga stoppar aldrig bevakningen',async()=>{
+ const api=stubApi();let listener=null;
+ api.runtime.id='lasfilter@lokala-verktyg.invalid';api.runtime.onMessage.addListener=fn=>{listener=fn;};
+ const {app,tick}=await loadBackground(api);const {engine,stuck}=stuckEngine(app);
+ const stops=[];engine.stop=code=>stops.push(code);engine.fault='';
+ api.tabs.remove=()=>Promise.reject(new Error('Invalid tab ID'));
+ const sender={id:'lasfilter@lokala-verktyg.invalid',tab:{id:9}};
+ const reply=await tick.settle(listener({type:'closeStuckTab',tabId:70,confirmed:true},sender));
+ assert.equal(reply.success,false);assert.equal(reply.error,'tab_busy');
+ assert.deepEqual(stops,[],'motorn stoppas inte');assert.equal(stuck.has(70),true,'fliken finns kvar i listan');
+ assert(app.logs.some(l=>/flik 70 gick inte att stanga nu/.test(l.data?.detail||'')));
+ api.tabs.remove=()=>new Promise(()=>{});
+ const r2=await tick.settle(listener({type:'closeStuckTab',tabId:70,confirmed:true},sender));
+ assert.equal(r2.error,'tab_busy','tidsgräns ger samma lugna besked');assert.deepEqual(stops,[]);
+});
+test('1.0.79: oväntat fel i en visa-knapp stoppar inte motorn, men i en sparande gör det',async()=>{
+ const {app}=await loadBackground();const {engine}=stuckEngine(app);
+ const stops=[];engine.stop=code=>stops.push(code);
+ const r=app.rpcFailed({type:'status'},new TypeError('x'));
+ assert.equal(r.error,'ui_action_failed');assert.deepEqual(stops,[]);
+ assert(app.logs.some(l=>/knapp misslyckades: status - bevakningen fortsatter/.test(l.data?.detail||'')));
+ assert.equal(app.rpcFailed({type:'closeStuckTab'},new C.RuleError('tab_busy')).error,'tab_busy');assert.deepEqual(stops,[]);
+ assert.equal(app.rpcFailed({type:'saveRules'},new TypeError('x')).error,'internal_error');
+ assert.deepEqual(stops,['internal_error'],'okänt fel när regler sparas stoppar som förut');
+ app.rpcFailed({type:'status'},new C.RuleError('storage_error'));
+ assert.deepEqual(stops,['internal_error','storage_error'],'lagringsfel stoppar alltid');
+});

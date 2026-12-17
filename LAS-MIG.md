@@ -6,6 +6,18 @@
 
 Ett Thunderbird-tillägg med ett eget svenskt och engelskt gränssnitt (MV2, Thunderbird 140+). Det flyttar ett mejl som matchar dina regler först när Thunderbird har markerat det som läst **och** det inte längre visas i någon mejlflik eller något meddelandefönster. Tillägget börjar alltid i **testläge utan flyttar**.
 
+## Nyheter i 1.0.79
+
+- **Rättat: "Stäng fliken" kunde stoppa bevakningen.** Hann Thunderbird inte stänga fliken, till exempel mitt i ett stort svep, stoppades hela SortBro med "internal_error". Nu får du ett lugnt besked och bevakningen fortsätter. Samma skydd gäller alla knappar som bara visar eller läser något.
+- **Loggverktygen har fått en egen rad.** De nio knapparna under **Teknisk aktivitet** låg tidigare utspridda i rubrikraden och kunde dela upp sig olika beroende på fönsterbredd. Nu bildar de en jämn verktygsrad under rubriken, med gruppetiketten "Loggverktyg" för skärmläsare.
+- **Jämna förslagskolumner.** Inkorgens avsändare och ämnesord ligger i ett rutnät med etiketten ovanför, så att domäner och ord kan jämföras lodrätt. På telefon blir det en kolumn.
+- **Läsbara radlängder.** Loggens förklaringar hålls inom en bekväm radlängd i stället för att spänna över hela kortet.
+- **Hjälpsidan är en centrerad läskolumn.** Rubrik, introduktion och hjälpkort följer samma kolumn i stället för att lämna en tom yta till höger.
+- **Regelkortets knappar** behåller sin naturliga bredd på surfplatta i stället för att bli två tunga halvbreda block. På telefon staplas de som förut.
+- **Telefonvyn:** loggknapparna tar två kolumner, och aktivitetstabellen behåller sina kolumner med egen vågrät rullning så att tidsstämplar inte bryts mitt i.
+
+Verifierat med **757 automatiska tester** (inklusive sju nya layoutvakter), **646 DOM-kontroller** och en Chromium-genomgång av alla fem flikarna i sju lägen (420–1 600 px, ljust/mörkt, kompakt/luftig/extra luftig och stor text) utan vågrät överflytning.
+
 ## Nyheter i 1.0.78
 
 - **Luftigare layout.** Standardläget "Luftig" har fått mer luft mellan kort, fält, rader och knappar.

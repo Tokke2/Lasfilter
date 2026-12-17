@@ -1161,34 +1161,36 @@ order@fortnox.se, nyheter@klarna.se"
             ></div>
           </section>
           <div class="card">
-            <div class="card-title">
+            <div class="card-title log-tools-title">
               <div>
                 <h2 data-i18n="activityTitle">Teknisk aktivitet</h2>
                 <p data-i18n="activitySub">
                   Inga ämnesrader, avsändaradresser eller mejltexter sparas här.
                 </p>
               </div>
-              <button id="openLogActivity" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
-              <button id="copyAllLogsActivity" type="button" class="button primary" data-i18n="copyAllLogsBtn" data-i18n-title="copyAllLogsTitle">Kopiera dagens loggar</button>
-              <button id="copyErrors" type="button" class="button secondary" data-i18n="copyErrorsBtn" aria-describedby="copyErrorsHelp">Kopiera alla fel</button>
-              <button id="copyReport" type="button" class="button secondary" data-i18n="copyReportBtn">Kopiera felrapport</button>
-              <button id="clearErrors" type="button" class="button secondary" data-i18n="clearErrorsBtn" aria-describedby="clearErrorsHelp"><svg class="btn-icon" aria-hidden="true" focusable="false"><use href="#i-clear"></use></svg><span data-i18n="clearErrorsBtn">Rensa åtgärdade fel</span></button>
-              <button id="saveErrorAs" type="button" class="button secondary" data-i18n="saveErrorAsBtn" aria-describedby="saveLogAsHelp">Spara fellogg som…</button>
-              <button id="saveLogAs" type="button" class="button secondary" data-i18n="saveLogAsBtn" aria-describedby="saveLogAsHelp">Spara logg som…</button>
-              <button
-                id="exportErrorLog"
-                class="button secondary"
-                data-i18n="exportErrorLogBtn"
-              >
-                Spara samlad fellogg
-              </button>
-              <button
-                id="exportLog"
-                class="button secondary"
-                data-i18n="exportLogBtn"
-              >
-                Exportera logg
-              </button>
+              <div class="log-tools" role="group" data-i18n-aria="logToolsLabel">
+                <button id="openLogActivity" type="button" class="button secondary" data-i18n="openLogBtn">Visa logg</button>
+                <button id="copyAllLogsActivity" type="button" class="button primary" data-i18n="copyAllLogsBtn" data-i18n-title="copyAllLogsTitle">Kopiera dagens loggar</button>
+                <button id="copyErrors" type="button" class="button secondary" data-i18n="copyErrorsBtn" aria-describedby="copyErrorsHelp">Kopiera alla fel</button>
+                <button id="copyReport" type="button" class="button secondary" data-i18n="copyReportBtn">Kopiera felrapport</button>
+                <button id="clearErrors" type="button" class="button secondary" data-i18n="clearErrorsBtn" aria-describedby="clearErrorsHelp"><svg class="btn-icon" aria-hidden="true" focusable="false"><use href="#i-clear"></use></svg><span data-i18n="clearErrorsBtn">Rensa åtgärdade fel</span></button>
+                <button id="saveErrorAs" type="button" class="button secondary" data-i18n="saveErrorAsBtn" aria-describedby="saveLogAsHelp">Spara fellogg som…</button>
+                <button id="saveLogAs" type="button" class="button secondary" data-i18n="saveLogAsBtn" aria-describedby="saveLogAsHelp">Spara logg som…</button>
+                <button
+                  id="exportErrorLog"
+                  class="button secondary"
+                  data-i18n="exportErrorLogBtn"
+                >
+                  Spara samlad fellogg
+                </button>
+                <button
+                  id="exportLog"
+                  class="button secondary"
+                  data-i18n="exportLogBtn"
+                >
+                  Exportera logg
+                </button>
+              </div>
             </div>
             <p id="saveLogAsHelp" class="manual-log-help" data-i18n="saveLogAsHelp">För en kopia i Dokument: klicka på Spara logg som… och välj Dokument → Lasfilter → logs i dialogen. Skapa mapparna där vid behov. Automatisk loggning fortsätter i Hämtade filer. Loggen kan innehålla regelnamn och domäner; granska den innan du delar den.</p>
             <p id="copyErrorsHelp" class="manual-log-help" data-i18n="copyErrorsHelp">Kopierar hela SortBros sparade fellogg: högst 5 000 fel från de senaste 7 dagarna, med tidsstämplar, felkoder och versionsuppgifter. Inga mejltexter. Granska loggen innan du delar den – detaljer kan innehålla regelnamn och domäner.</p>

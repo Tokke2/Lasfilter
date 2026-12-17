@@ -714,6 +714,12 @@ const fileSafeName='Elva villkor C:'+BS+BS+'mapp';
  check(/Lasfilter\/logs\/sortbro-tekniklogg-\d{4}-\d{2}-\d{2}\.json/.test(txt('toast')),'loggfilen hamnar i logs-mappen: "'+txt('toast')+'"');
 
  w.eval('showView("activity")');
+ const logTools=doc.querySelector('#view-activity .log-tools');
+ const logButtons=logTools?Array.from(logTools.querySelectorAll('button')):[];
+ check(!!logTools&&logTools.getAttribute('role')==='group'&&logButtons.length===9,'alla nio loggverktyg ligger i en egen knapprad');
+ check(logTools.getAttribute('aria-label')==='Loggverktyg','knappraden har en svensk gruppetikett');
+ check(['openLogActivity','copyAllLogsActivity','copyErrors','copyReport','clearErrors','saveErrorAs','saveLogAs','exportErrorLog','exportLog'].every(id=>logTools.contains(el(id))),'loggverktygens ordning och id:n är oförändrade');
+ check(['copyErrors','clearErrors','saveErrorAs','saveLogAs'].every(id=>el(id).hasAttribute('aria-describedby')),'knapparna med förklaring ligger kvar i raden');
  check(txt('copyErrors')==='Kopiera alla fel'&&el('copyErrors').getAttribute('aria-describedby')==='copyErrorsHelp','Kopiera alla fel finns med tydlig omfattning');
  check(/5 000.*7 dagar/.test(txt('copyErrorsHelp')),'kopieringen lovar endast sparad felhistorik');
  el('copyErrors').click();await until(()=>!el('copyErrorsFallback').hidden&&!el('copyErrors').disabled,'saknad urklipps-API visar hela kopierbara texten');

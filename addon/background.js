@@ -1820,14 +1820,18 @@ App.handle=async msg=>{
    const tab=App.engine.displayStuckTabs?.get(msg.tabId);
    if(!tab)throw new C.RuleError('bad_request');
    try{await App.windowCall(B.tabs.update(tab.id,{active:true}),3000);}catch{}
-   App.raiseReader(tab.windowId);
+   try{App.raiseReader(tab.windowId);}catch{}
    App.log('debug',0,'visningskontroll: anvandaren gick till flik '+tab.id);
    return App.snapshot();
   }
   case 'closeStuckTab':return App.write(async()=>{
    const tab=App.engine.displayStuckTabs?.get(msg.tabId);
    if(!tab||msg.confirmed!==true||!App.engine.tabClosable(tab))throw new C.RuleError('bad_request');
-   await App.windowCall(B.tabs.remove(tab.id),5000);
+   /* 1.0.79: Thunderbird som inte hinner stänga fliken (t.ex. mitt i ett stort
+      svep) är inget fel i bevakningen. Förr stoppade det hela motorn med
+      internal_error. Nu får användaren ett lugnt besked och kan försöka igen. */
+   try{await App.windowCall(B.tabs.remove(tab.id),5000);}
+   catch{App.log('debug',0,'visningskontroll: flik '+tab.id+' gick inte att stanga nu (Thunderbird svarade inte) - bevakningen fortsatter');throw new C.RuleError('tab_busy');}
    App.engine.displayStuckTabs.delete(tab.id);
    App.log('debug',0,'visningskontroll: anvandaren stangde flik '+tab.id+' ('+App.engine.tabLabel(tab)+')');
    App.engine.retryDisplay();App.kick();return App.snapshot();
@@ -2124,15 +2128,25 @@ App.startUpdateWatch=()=>{
 App.startUpdateWatch();
 
 B.browserAction.onClicked.addListener(tab=>App.open(tab).catch(()=>App.log('error',0,'oppna_granssnitt_misslyckades')));
+/* 1.0.79: knappar som bara visar, läser eller styr en flik får aldrig stoppa
+   bevakningen. Ett oväntat fel där loggas och visas, men motorn går vidare.
+   Allt som sparar, flyttar eller ändrar regler stoppar fortfarande vid ett
+   okänt fel, för där vet vi inte vad som hann hända. */
+App.uiOnlyTypes=new Set(['status','folders','inboxHints','quickPreview','filterExport','pendingPrefill','selected','testRule','whyHere','diagnose','export','exportErrorLog','exportTextLog','exportLog','exportReport','exportAllLogs','reportUiError','focusStuckTab','closeStuckTab']);
+App.rpcFailed=(msg,err)=>{
+ const code=err instanceof C.RuleError?err.code:'internal_error';
+ if(!(err instanceof C.RuleError)&&App.uiOnlyTypes.has(msg?.type)){
+  try{App.log('error',0,'knapp misslyckades: '+msg.type+' - bevakningen fortsatter');}catch{}
+  return {success:false,error:'ui_action_failed'};
+ }
+ if(code==='storage_error'||!(err instanceof C.RuleError))App.engine?.stop(code);
+ return {success:false,error:code};
+};
 B.runtime.onMessage.addListener((msg,sender)=>{
  if(sender.id!==B.runtime.id||msg?.event)return undefined;
  if(['readerData','readerReady','readerState','readerPause','readerClosing'].includes(msg?.type))return App.readerRequest(msg,sender).then(data=>({success:true,data})).catch(()=>({success:false,error:'reader_unavailable'}));
  if(msg?.uiBuild!==UI_BUILD)App.reloadStaleUi(sender,msg);
- return App.handle(msg).then(data=>({success:true,data})).catch(err=>{
-  const code=err instanceof C.RuleError?err.code:'internal_error';
-  if(code==='storage_error'||!(err instanceof C.RuleError))App.engine?.stop(code);
-  return {success:false,error:code};
- });
+ return App.handle(msg).then(data=>({success:true,data})).catch(err=>App.rpcFailed(msg,err));
 });
 B.messages.onUpdated.addListener((m,props,old)=>App.ready.then(async()=>{
  const until=App.keepUnread.get(m.id)||0;
